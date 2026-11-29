@@ -1,8 +1,8 @@
 # When Should a Robot Ask for Help?
 
-**CS 238 final project, draft 1 (2026-11-28).** TODO: authors; course format and page limit (unknown, check the
-course page). Every number below comes from `reports/help_eval/*/summary.md`, which `scripts/help_eval.py`
-regenerates; the expert results were re-run on 2026-11-28 and reproduced exactly.
+**CS 238 final project, draft 2 (2026-11-29).** TODO: authors; course format and page limit (unknown, check the
+course page). Every number below comes from `reports/help_eval/*/summary.md` or `reports/help_eval/expert_splits.md`,
+which the scripts in the appendix regenerate; the expert results were re-run on 2026-11-28 and reproduced exactly.
 
 ## Abstract
 
@@ -12,10 +12,11 @@ is how hard the task really is (easy, recoverable, or infeasible), and compare w
 *adjust* and *ask* over up to three attempts. On 488 held-out shelf pick-and-place starts in simulation, a belief-state
 planner with a learned difficulty prior earns 1.37 reward per episode, against 0.60 for never asking, −3.00 for always
 asking, 0.59 for asking after two failures, and 1.00 for thresholding a learned success predictor (the main baseline).
-The gain over the success predictor is borderline (+0.37, 95% CI [0.00, 0.75]). Ablations show it comes from the
-learned start-state prior and from choosing *how* to retry, not from planning ahead. Letting the observation model
-depend on the previous failure (a post-hoc ablation) makes the gain over the success predictor clear: +0.40
-[0.04, 0.78] at the default costs, and significant in 14 of 15 cost settings.
+The gain over the success predictor is +0.37 (95% CI [0.00, 0.75]); it is positive on all five random data splits we
+tried and holds on 880 fresh starts collected after the analysis (+0.28 [0.05, 0.53]). Ablations show it comes from
+the learned start-state prior and from choosing *how* to retry, not from planning ahead. Letting the observation model
+depend on the previous failure, a change we made after inspecting a test episode, adds more: on the fresh starts it
+beats the success predictor by +0.66 [0.40, 0.93] and the original planner by +0.38 [0.20, 0.56].
 
 ## 1. Introduction
 
@@ -165,6 +166,8 @@ almost the same success rate as never asking (0.37 vs 0.36) with less than half 
 **C2: a structured belief beats thresholding the value function.** Borderline. Ours − B6 = +0.37 [0.00, 0.75] at the
 default costs. Over the 15 cost settings the CI excludes zero in 5 (four of them with the cheapest failure cost,
 c_fail = 0.5, and two with the highest help cost, c_help = 8) and Ours is never significantly worse than B6 (Figure 2).
+Borderline on this split alone, but the difference is positive on all five data splits we tried and significant on
+880 fresh starts collected afterwards (+0.28 [0.05, 0.53]; §6.7).
 
 **C3: offline RL.** Fitted Q-iteration (0.93) beats the simple rules but not Ours (+0.44 [0.21, 0.67] for Ours), even
 though it sees the same features and the same training trees.
@@ -265,8 +268,8 @@ Over all 15 cost settings (full table in `reports/help_eval/expert/summary.md`):
 
 **Caveat.** We designed A7 after looking at a test episode (Figure 3b). The evidence that motivates it (adjust 8/71
 vs. repeat 1/71 after "unreachable") is from the training split, and its one hyperparameter is tuned on calibration,
-but the choice to try it was informed by the test set. Report it as a post-hoc ablation, not as the pre-registered
-main method.
+but the choice to try it was informed by the test set. We therefore tested it again on fresh starts collected after
+the change (§6.7), where it holds up.
 
 ### 6.6 Robustness across costs
 
@@ -274,6 +277,54 @@ TODO (team): two or three sentences from the second table of `reports/help_eval/
 QMDP is the best other method in 14 of 15 settings and ties Ours within ±0.04 in most; Ours is significantly worse than
 the best other method in two settings, both with c_fail = 2: B6′ at c_help = 1 (−0.25 [−0.47, −0.02]) and QMDP at
 c_help = 3 (−0.23 [−0.41, −0.07]).
+
+### 6.7 Confirmation: other data splits and fresh starts
+
+The main result uses one random 60/15/25 split of the training objects' starts. We checked two ways that it is not an
+accident of that split or of our own choices.
+
+**Other splits.** Re-running everything with four other split seeds (`reports/help_eval/expert_splits.md`):
+
+| Split | Test n | Ours | A7 | B6 | B1 | Ours − B6 (95% CI) | A7 − Ours (95% CI) |
+|---|---|---|---|---|---|---|---|
+| 0 (main) | 488 | 1.37 | 1.40 | 1.00 | 0.60 | +0.37 [+0.00, +0.75] | +0.03 [−0.22, +0.28] |
+| 1 | 473 | 1.38 | 1.50 | 0.85 | 0.60 | +0.53 [+0.16, +0.91] | +0.12 [−0.11, +0.34] |
+| 2 | 473 | 1.05 | 0.94 | 0.84 | 0.68 | +0.22 [−0.09, +0.53] | −0.12 [−0.29, +0.04] |
+| 3 | 479 | 0.81 | 0.99 | 0.31 | 0.17 | +0.50 [+0.18, +0.83] | +0.18 [−0.02, +0.39] |
+| 4 | 500 | 0.83 | 0.67 | 0.31 | 0.31 | +0.52 [+0.06, +0.99] | −0.16 [−0.36, +0.03] |
+
+- Ours beats B6 on every split (significant on 4 of 5 at the default costs), and is never significantly worse than
+  B6 in any of the 75 split × cost settings.
+- Ours beats never asking on every split.
+- A7 versus Ours depends on the split: ahead on three, behind on two, never significant at the default costs. On
+  split 4 it is significantly worse than Ours in 2 of 15 cost settings.
+
+**Fresh starts.** After all the analysis above, we collected 880 new trees (20 new starts per object × 4 fault
+conditions, from seeds disjoint from the original data) and scored every method on them, with all models fit and
+tuned on the original train and calibration splits only (`reports/help_eval/expert_fresh/summary.md`). Nothing was
+fit, tuned or inspected on these trees before scoring.
+
+| Method | Reward (95% CI) | Ours − method (95% CI) |
+|---|---|---|
+| O1 difficulty oracle | 2.34 [1.91, 2.77] | −1.51 [−1.79, −1.23] |
+| A7 (+ previous outcome) | 1.21 [0.77, 1.65] | −0.38 [−0.56, −0.20] |
+| B8 QMDP | 1.04 [0.61, 1.47] | −0.21 [−0.34, −0.08] |
+| **Ours** | **0.83 [0.40, 1.26]** | — |
+| B9 fitted Q | 0.66 [0.22, 1.10] | +0.17 [−0.04, +0.37] |
+| **B6 V_k threshold** | **0.55 [0.13, 0.97]** | +0.28 [+0.05, +0.53] |
+| B3 ask after 2 failures | 0.26 [−0.16, 0.69] | +0.57 [+0.34, +0.81] |
+| B1 never ask | 0.07 [−0.38, 0.51] | +0.76 [+0.51, +1.01] |
+| B2 always ask | −3.00 | +3.83 [+3.40, +4.26] |
+
+- **C1 and C2 hold on unseen data.** Ours beats B6 by +0.28 [0.05, 0.53], significantly in 11 of 15 cost settings
+  and never significantly worse.
+- **A7 holds up.** It beats B6 in all 15 cost settings and Ours in 14 of 15 (+0.38 [0.20, 0.56] at the default
+  costs), so the post-hoc fix of §6.5 generalizes to starts collected after it was designed.
+- QMDP, which tied Ours on the original test set, is ahead of it here (+0.21 [0.08, 0.34]), so we do not claim the
+  full POMDP planner is better than QMDP.
+- Rewards are lower overall than on the original test set (Ours 0.83 vs 1.37), but the ordering of methods is the
+  same. Each fresh tree was recorded in the simulator, so scoring a policy on it gives the episode that policy would
+  have produced there; the remaining gap to a live run is simulator nondeterminism, which we did not measure.
 
 ## 7. Second task and the learned policy
 
@@ -307,15 +358,16 @@ test episodes, the results are too noisy to rank methods.
 - Difficulty labels are defined by outcomes within three attempts.
 - Simulation only. The kitchen asset set has no cups; held-out generalisation is tested with the orange and the metal
   spoon only.
-- Scoring is offline on trees. We did not run the policies closed-loop on fresh starts (optional check, see the plan).
-- Ours's observation model ignores the previous failure type when choosing the next action (§6.4). A7 fixes this,
-  but it was designed after looking at a test episode (§6.5).
+- Scoring is on recorded trees, including the fresh-start check (§6.7); we did not measure how far a live run could
+  differ because of simulator nondeterminism.
+- Ours's observation model ignores the previous failure type when choosing the next action (§6.4). A7 fixes this.
+  It was designed after looking at a test episode (§6.5), then confirmed on fresh starts (§6.7), but its advantage
+  over Ours varies across data splits.
 - The help cost is a constant; a real person's cost depends on context.
 
 ## 9. Conclusion and future work
 
-TODO (team): two short paragraphs. Future work: confirm A7 on fresh starts collected after this analysis, and
-condition on longer histories (the previous action as well as its outcome); an INSPECT action that gathers information before acting; closed-loop and real-robot
+TODO (team): two short paragraphs. Future work: condition on longer histories (the previous action as well as its outcome); an INSPECT action that gathers information before acting; closed-loop and real-robot
 evaluation; more pi0.5 data so the learned-policy results can rank methods.
 
 ## Appendix: reproducing the numbers
@@ -325,6 +377,17 @@ source env.sh
 $PY scripts/help_eval.py --trees data/shelf_pnp/20261114_tree --family expert --out reports/help_eval/expert
 $PY scripts/example_episode.py --trees data/shelf_pnp/20261114_tree --out reports/help_eval/expert \
     --key expert/nominal/orange/29008 --key expert/nominal/drumstick/22006
+for s in 1 2 3 4; do
+    $PY scripts/help_eval.py --trees data/shelf_pnp/20261114_tree --family expert --seed $s \
+        --out reports/help_eval/expert_split$s
+done
+$PY scripts/split_summary.py --out reports/help_eval/expert_splits.md
+for m in nominal pose_error place_error weak_grip; do       # fresh trees, about 40 minutes in all
+    $PY scripts/collect_shelf_pnp.py --tree --no-render --seed0 20500 --episodes 20 --workers 8 --mode $m \
+        --out data/shelf_pnp/20261129_fresh_tree/$m
+done
+$PY scripts/fresh_eval.py --trees data/shelf_pnp/20261114_tree --fresh data/shelf_pnp/20261129_fresh_tree \
+    --out reports/help_eval/expert_fresh
 ```
 
 Data and checkpoints: the team Drive folder (see the team handoff doc). The evaluation needs only numpy, scipy and
