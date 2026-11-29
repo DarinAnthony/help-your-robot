@@ -170,7 +170,9 @@ Borderline on this split alone, but the difference is positive on all five data 
 880 fresh starts collected afterwards (+0.28 [0.05, 0.53]; §6.7).
 
 **C3: offline RL.** Fitted Q-iteration (0.93) beats the simple rules but not Ours (+0.44 [0.21, 0.67] for Ours), even
-though it sees the same features and the same training trees.
+though it sees the same features and the same training trees. This gap is the least robust of the three: Ours stays
+ahead on every other split and on the fresh starts, but not significantly (§6.6), so the safe claim is that offline
+RL does not beat the belief planner.
 
 ![Figure 1](../help_eval/expert/success_vs_help.png)
 
@@ -273,10 +275,27 @@ the change (§6.7), where it holds up.
 
 ### 6.6 Robustness across costs
 
-TODO (team): two or three sentences from the second table of `reports/help_eval/expert/summary.md`. Points to make:
-QMDP is the best other method in 14 of 15 settings and ties Ours within ±0.04 in most; Ours is significantly worse than
-the best other method in two settings, both with c_fail = 2: B6′ at c_help = 1 (−0.25 [−0.47, −0.02]) and QMDP at
-c_help = 3 (−0.23 [−0.41, −0.07]).
+Across the 15 cost settings (`reports/help_eval/expert/summary.md`, second table) the picture at the default costs
+holds. Ours is never significantly worse than B6, and beats never asking in all 15 settings. Among the methods
+without oracle knowledge, QMDP is the closest competitor: it is the best other method in 14 of 15 settings and
+within ±0.04 of Ours in most. Ours is significantly behind the best other method in only two settings, both with the
+highest failure cost (c_fail = 2): B6′ at c_help = 1 (−0.25 [−0.47, −0.02]) and QMDP at c_help = 3 (−0.23 [−0.41,
+−0.07]). A7, the variant of §6.5, earns the highest reward of any non-oracle method in 14 of 15 settings on the
+original test set and in 14 of 15 on the fresh starts of §6.7.
+
+Two comparisons are less settled than the default-cost table suggests (`reports/help_eval/expert_splits.md`, §6.7):
+
+- **Ours vs. offline RL (B9).** Ours is ahead on every test set we tried, but significantly only on the main split
+  (+0.44 [0.21, 0.67]). On the other four splits the gap is +0.03 to +0.28 with CIs that include zero, and on the
+  fresh starts it is +0.17 [−0.04, +0.37]. We therefore claim only that B9 does not beat Ours.
+- **Ours vs. QMDP.** They tie on the main split; Ours is ahead on split 1 (+0.17 [0.03, 0.33]) and behind on the
+  fresh starts (−0.21 [−0.34, −0.08], significantly in 7 of 15 cost settings). The lookahead of the full POMDP does
+  not reliably help, consistent with the A-series ablations.
+
+![Figure 5](../help_eval/robustness.png)
+
+*Figure 5. The three key paired differences at the default costs on each of five data splits and on the 880 fresh
+starts.*
 
 ### 6.7 Confirmation: other data splits and fresh starts
 
@@ -323,8 +342,36 @@ fit, tuned or inspected on these trees before scoring.
 - QMDP, which tied Ours on the original test set, is ahead of it here (+0.21 [0.08, 0.34]), so we do not claim the
   full POMDP planner is better than QMDP.
 - Rewards are lower overall than on the original test set (Ours 0.83 vs 1.37), but the ordering of methods is the
-  same. Each fresh tree was recorded in the simulator, so scoring a policy on it gives the episode that policy would
-  have produced there; the remaining gap to a live run is simulator nondeterminism, which we did not measure.
+  same.
+- **Scoring on trees equals running live.** We re-collected 220 of the fresh trees (5 starts per object and fault
+  condition) in a separate run: all 2,278 attempt outcomes were identical. The simulator is deterministic given the
+  start seed, so a policy scored on a tree gets exactly the episode it would have produced in the simulator.
+
+### 6.8 Where the difference comes from: recoverable starts
+
+Splitting the default-cost reward by the hidden difficulty shows where the methods differ. Original test set (488) and
+fresh starts (880); success rate and failed attempts per episode in parentheses:
+
+| Difficulty | n (orig / fresh) | B1 never ask | B6 V_k threshold | Ours | A7 |
+|---|---|---|---|---|---|
+| Easy | 149 / 255 | +10.00 / +10.00 | +10.00 / +10.00 | +9.99 / +9.71 | +9.40 / +9.64 |
+| Recoverable | 99 / 181 | −0.97 / −2.54 | −1.35 / −2.51 | +0.31 / −0.55 | +1.46 / +1.38 |
+| — success rate | | 0.26 / 0.15 | 0.20 / 0.12 | 0.33 / 0.26 | 0.41 / 0.40 |
+| Infeasible | 240 / 444 | −4.58 / −4.57 | −3.62 / −3.64 | −3.54 / −3.71 | −3.59 / −3.71 |
+| — failed attempts | | 2.87 / 2.88 | 1.03 / 1.16 | 0.96 / 1.30 | 1.01 / 1.30 |
+
+- **Infeasible starts: no difference between the learned methods.** B6, Ours and A7 all ask after about one failed
+  attempt, saving almost two failed attempts per episode over never asking. Thresholding a success predictor is
+  already good at *giving up*.
+- **Easy starts: no difference.** Every method succeeds; Ours and A7 occasionally ask or adjust unnecessarily
+  (up to 4% of easy starts lose their success).
+- **Recoverable starts: all of the gap.** Ours finds the success on 33% of them (26% fresh) against 20% (12%) for B6,
+  because it picks *adjust* when the evidence points to "recoverable" rather than always following the default
+  retry order. A7, which also uses the previous failure type, raises this to 41% (40%).
+
+So the value of the belief model is not in deciding *when to ask*, where a calibrated success predictor does as well,
+but in deciding *how to keep trying* before asking. This matches the ablations: removing the adjust action (A4) or the
+per-start prior (A1, A2) hurts most.
 
 ## 7. Second task and the learned policy
 
@@ -358,8 +405,8 @@ test episodes, the results are too noisy to rank methods.
 - Difficulty labels are defined by outcomes within three attempts.
 - Simulation only. The kitchen asset set has no cups; held-out generalisation is tested with the orange and the metal
   spoon only.
-- Scoring is on recorded trees, including the fresh-start check (§6.7); we did not measure how far a live run could
-  differ because of simulator nondeterminism.
+- Scoring is on recorded trees. This matches live execution in our simulator, which we found to be deterministic
+  (§6.7), but a real robot would not be.
 - Ours's observation model ignores the previous failure type when choosing the next action (§6.4). A7 fixes this.
   It was designed after looking at a test episode (§6.5), then confirmed on fresh starts (§6.7), but its advantage
   over Ours varies across data splits.
@@ -382,12 +429,17 @@ for s in 1 2 3 4; do
         --out reports/help_eval/expert_split$s
 done
 $PY scripts/split_summary.py --out reports/help_eval/expert_splits.md
+$PY scripts/robustness_figure.py --out reports/help_eval/robustness.png      # after fresh_eval below
+$PY scripts/difficulty_breakdown.py --trees data/shelf_pnp/20261114_tree \
+    --fresh data/shelf_pnp/20261129_fresh_tree --out reports/help_eval/difficulty_breakdown.md
 for m in nominal pose_error place_error weak_grip; do       # fresh trees, about 40 minutes in all
     $PY scripts/collect_shelf_pnp.py --tree --no-render --seed0 20500 --episodes 20 --workers 8 --mode $m \
         --out data/shelf_pnp/20261129_fresh_tree/$m
 done
 $PY scripts/fresh_eval.py --trees data/shelf_pnp/20261114_tree --fresh data/shelf_pnp/20261129_fresh_tree \
     --out reports/help_eval/expert_fresh
+# determinism check (see the script's docstring for the re-collection loop)
+$PY scripts/compare_trees.py --a /tmp/repeat_tree --b data/shelf_pnp/20261129_fresh_tree
 ```
 
 Data and checkpoints: the team Drive folder (see the team handoff doc). The evaluation needs only numpy, scipy and
