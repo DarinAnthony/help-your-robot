@@ -373,6 +373,41 @@ So the value of the belief model is not in deciding *when to ask*, where a calib
 but in deciding *how to keep trying* before asking. This matches the ablations: removing the adjust action (A4) or the
 per-start prior (A1, A2) hurts most.
 
+### 6.9 The size of the gain, in plain terms
+
+Mean rewards are small for every method because half the starts are infeasible, where the best possible outcome is
+to ask at once (−3). Two views make the differences easier to judge (`reports/help_eval/plain_numbers.md`).
+
+**Share of the possible gain.** We rescale each method's reward so that never asking is 0% and the difficulty oracle
+O1 (our planner told the true difficulty) is 100%:
+
+| Method | Original test (488) | Fresh (880) |
+|---|---|---|
+| B3 ask after 2 failures | −1% | 8% |
+| B9 fitted Q | 18% | 26% |
+| **B6 V_k threshold** | **22%** | **21%** |
+| **Ours** | **42%** | **34%** |
+| B8 QMDP | 42% | 43% |
+| A7 + previous outcome | 44% | 50% |
+
+Thresholding the success predictor recovers about a fifth of the possible gain on both sets. The belief planner
+recovers a third to two fifths, and the best variants about half. Every real method stays far from the oracle: knowing
+the difficulty is worth more than anything the methods infer.
+
+**Start by start.** Comparing Ours and B6 on each start (default costs):
+
+| | Original test (488) | Fresh (880) |
+|---|---|---|
+| Same reward | 336 | 614 |
+| Small difference, < 5 reward (the same end result, more or fewer failed attempts): Ours ahead / behind | 54 / 50 | 73 / 133 |
+| Big difference, ≥ 5 reward (one succeeds, the other does not): Ours ahead / behind | 31 / 17 | 40 / 20 |
+| Total difference (per start) | +182 (+0.37) | +250 (+0.28) |
+
+The two methods behave identically on about 70% of starts. The whole gain comes from the few dozen starts where one
+of them finishes the task and the other does not, and Ours wins about two thirds of those. The small differences
+cancel on the original test set and go against Ours on the fresh starts, where it more often spends one extra failed
+attempt before asking. A7 widens the big-difference margin on the fresh starts to 63 / 19.
+
 ## 7. Second task and the learned policy
 
 ### 7.1 Drawer, scripted planner
@@ -438,6 +473,8 @@ for m in nominal pose_error place_error weak_grip; do       # fresh trees, about
 done
 $PY scripts/fresh_eval.py --trees data/shelf_pnp/20261114_tree --fresh data/shelf_pnp/20261129_fresh_tree \
     --out reports/help_eval/expert_fresh
+$PY scripts/plain_numbers.py --trees data/shelf_pnp/20261114_tree \
+    --fresh data/shelf_pnp/20261129_fresh_tree --out reports/help_eval/plain_numbers.md
 # determinism check (see the script's docstring for the re-collection loop)
 $PY scripts/compare_trees.py --a /tmp/repeat_tree --b data/shelf_pnp/20261129_fresh_tree
 ```
