@@ -442,5 +442,7 @@ $PY scripts/fresh_eval.py --trees data/shelf_pnp/20261114_tree --fresh data/shel
 $PY scripts/compare_trees.py --a /tmp/repeat_tree --b data/shelf_pnp/20261129_fresh_tree
 ```
 
-Data and checkpoints: the team Drive folder (see the team handoff doc). The evaluation needs only numpy, scipy and
+Data and checkpoints: the team Drive folder (see the team handoff doc). The trees are in its `data/` folder:
+`shelf_pnp_droid_20261114_tree` (local `data/shelf_pnp/20261114_tree`) and `shelf_pnp_droid_20261129_fresh_tree`
+(local `data/shelf_pnp/20261129_fresh_tree`). The evaluation needs only numpy, scipy and
 matplotlib, plus the trees.

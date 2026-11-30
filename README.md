@@ -293,6 +293,18 @@ Recoverable starts split between the actions: the shortest successful path start
 alone 56, `DA` 78), so attempt and adjust are not interchangeable. Per object, the nominal mix runs from all easy or
 recoverable (wooden ball 24/16/0, egg 33/6/1) to all infeasible (tape 0/0/40, metal spoon 0/2/38).
 
+Fresh shelf action trees, `data/shelf_pnp/20261129_fresh_tree/<mode>` (collected 2026-11-29; 880 starts, 8,994
+attempts; on Drive as `shelf_pnp_droid_20261129_fresh_tree`). Seeds start at 20500 and do not overlap the trees
+above. Used only to confirm results (`scripts/fresh_eval.py`, `scripts/difficulty_breakdown.py`), never for fitting
+or tuning:
+
+| Mode | easy | recoverable | infeasible |
+|---|---|---|---|
+| nominal | 87 | 42 | 91 |
+| pose_error | 64 | 46 | 110 |
+| place_error | 45 | 51 | 124 |
+| weak_grip | 59 | 42 | 119 |
+
 TidyBot drawer with re-pulls, 20261115 (`HELP_REPULLS=2`, step limit 750, seeds 2000-2615; trajectories on Drive as
 `drawer_open_tidybot_20261115/trajectories/<run>`). Pull sequences from `scripts/drawer_attempts.py`; `stuck` here
 means the drawer travelled under 5 cm:
