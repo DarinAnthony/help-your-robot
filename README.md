@@ -1,6 +1,11 @@
 # help-your-robot
 
 When should a robot ask for help? A CS 238 project on the identified DROID station in the SRC kitchen twin.
+
+**New to the project? Start with [`TEAM_GUIDE.md`](TEAM_GUIDE.md)**: what we built, what we found, what is left, where
+the data is, and how to re-run the results. The final-week plan is [`SCOPE.md`](SCOPE.md) and the report draft is
+[`reports/final/report.md`](reports/final/report.md).
+
 The research plan is [`PLAN.md`](PLAN.md) and the experiment (hypotheses, evaluation protocol, baselines, data it needs) is
 [`EXPERIMENT_PLAN.md`](EXPERIMENT_PLAN.md); this file covers setup, what has been checked and the collected data.
 
