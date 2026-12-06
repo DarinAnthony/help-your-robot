@@ -1,6 +1,6 @@
 # Team guide: catch up on help-your-robot
 
-Updated 2026-12-04. For teammates starting from zero: what the project is, what we found, what is left, and where
+Updated 2026-12-05. For teammates starting from zero: what the project is, what we found, what is left, and where
 everything is. Reading time: about 15 minutes.
 
 **Where we are.** The experiments are finished and checked. What is left is writing the report, having a teammate
@@ -21,8 +21,15 @@ Data and models are in the **[help-your-robot Google Drive folder](https://drive
 (anyone with the link can view and download). You need it only to re-run things; every result is already in this
 repo.
 
-Darin also keeps three pages on claude.ai that repeat this material in friendlier form: a team handoff doc, an
-explainer page with charts, and a task list where people claim tasks. Ask Darin to share them; they are not public.
+Three more files in [`docs/`](docs/):
+
+- **[`docs/EXPLAINER.md`](docs/EXPLAINER.md)**: the same story in plainer words, with the figures and click-to-expand
+  details.
+- **[`docs/TASKS.md`](docs/TASKS.md)**: the live task list. Put your name on a task there and commit.
+- **[`docs/READING_GUIDE.md`](docs/READING_GUIDE.md)**: the related work, one paragraph per paper on what it does and
+  how it relates to us, with a suggested reading order.
+
+(Darin's claude.ai pages had the same content, but teammates can't open them; these files replace them.)
 
 ## 2. The project in plain words
 
@@ -116,12 +123,12 @@ experiments are planned: every check since Nov 28 either confirmed a claim or tr
 
 ## 6. What is left
 
-As of Dec 4 nothing below is done, and every task due by Dec 4 is overdue. Darin's claude.ai task list is the live
-version, where people put their names on tasks.
+As of Dec 5 nothing below is done, and every task due by Dec 4 is overdue. [`docs/TASKS.md`](docs/TASKS.md) is the
+live version: put your name on a task there.
 
 | Task | Due | Why, or where to start |
 |---|---|---|
-| Share the claude.ai pages and give teammates write access to this repo (Darin) | Nov 29 | Needed to claim tasks and edit the report. |
+| Give teammates write access to this repo (Darin) | Nov 29 | Needed to claim tasks and edit the report. |
 | Read the scoring code (a person, not an AI) | Nov 29 | All code was written with an AI assistant; this is the most important check. Section 8, step 5. |
 | Recompute never-ask and always-ask by hand on 5 trees | Nov 29 | Confirms the scoring. Section 8, step 4. |
 | Find the report format and page limit | Nov 30 | The template and the cutting depend on it. Check the course page or Ed. |
@@ -130,7 +137,7 @@ version, where people put their names on tasks.
 | Agree the headline | Dec 1 | "A learned guess about difficulty beats thresholding a success predictor", not "planning helps". |
 | Move the draft into the required template | Dec 1 | Overleaf if the course wants LaTeX. |
 | Write the introduction (section 1) | Dec 2 | Two paragraphs of motivation; the contributions list is already there. |
-| Write related work with real citations (section 2) | Dec 2 | Topics are listed in the draft. Check every citation exists. |
+| Edit related work (section 2) | Dec 2 | A draft with 62 checked references is in the report (Dec 5); `docs/READING_GUIDE.md` summarizes each paper. Cut it to the page limit. |
 | Check the course AI policy and write a disclosure | Dec 2 | Say how AI tools were used. |
 | Agree how to present A7 | Dec 2 | Main text as a confirmed ablation, or the appendix. |
 | Write the Figure 1 caption | Dec 3 | One sentence on success rate vs. help rate. |

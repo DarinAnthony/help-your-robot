@@ -1,6 +1,6 @@
 # When Should a Robot Ask for Help?
 
-**CS 238 final project, draft 2 (2026-11-29).** TODO: authors; course format and page limit (unknown, check the
+**CS 238 final project, draft 3 (2026-12-05).** TODO: authors; course format and page limit (unknown, check the
 course page). Every number below comes from `reports/help_eval/*/summary.md` or `reports/help_eval/expert_splits.md`,
 which the scripts in the appendix regenerate; the expert results were re-run on 2026-11-28 and reproduced exactly.
 
@@ -35,9 +35,53 @@ Contributions:
 
 ## 2. Related work
 
-TODO (team): cite real papers only. Topics to cover: learning when to ask for help / requesting assistance
-(e.g. confidence-based autonomy, conformal prediction for asking, "KnowNo"); success detection and value functions for
-robot policies; POMDPs and QMDP; offline RL and fitted Q-iteration; vision-language-action policies (pi0 / pi0.5).
+*Draft (2026-12-05), for the team to edit and cut to the page limit. Every citation below is in the reference list and
+was checked against arXiv's metadata; annotated summaries are in `docs/READING_GUIDE.md`.*
+
+**Robots that ask for help.** Help-seeking has long been modeled as a POMDP with an explicit ask action: Rosenthal &
+Veloso (2011) treat nearby people as observation providers who may be unavailable, Chung et al. (2017) track a hidden
+novice/expert capability state that decides when a robot team requests help, and trust POMDPs make the human's trust the
+hidden variable (Chen et al., 2018; Mangalindan et al., 2024). With language-model planners the focus moved to
+*semantic* uncertainty, that is, which of several plans the user meant. KnowNo (Ren et al., 2023) asks when a conformal
+prediction set over the planner's options holds more than one option, and later work tightens these sets (Liang et al.,
+2024; Mullen & Manocha, 2024; Wang et al., 2025) or trains the agent with RL to ask clarifying questions (Ramrakhya et
+al., 2025). Navigation agents learn when and what to ask a simulated assistant (Nguyen et al., 2018; Nguyen & Daumé,
+2019; Nguyen et al., 2021). KnowNo explicitly assumes the chosen action executes successfully. Our problem is the other
+half: the instruction is clear, but the robot may be unable to do it. The closest recent work learns intervention
+requests for a navigating robot with offline RL (Jiang et al., 2026), combines calibrated module-level uncertainty with
+a model of the human's cost (Banerjee et al., 2026), or asks when a failing robot's own diagnosis can be trusted
+(Pathak & Krishna, 2026).
+
+**Robot-gated interactive learning.** In interactive imitation learning, the robot hands control to a person when a
+learned score says it is likely to fail or is out of distribution: a predicted deviation from the expert (Zhang & Cho,
+2016), ensemble disagreement (Menda et al., 2018), novelty plus a learned risk estimate under a human-time budget (Hoque
+et al., 2021), allocation of a few supervisors across a fleet (Hoque et al., 2022), and failure predictors used during
+deployment (H. Liu et al., 2022; H. Liu et al., 2023). These systems threshold a single score, as our baseline B6 does.
+
+**Predicting outcomes and detecting failures.** Our success predictor V_k belongs to a growing literature on estimating
+whether a robot policy will succeed. Approaches include learned value functions and success detectors (Ahn et al., 2022;
+Du et al., 2023; Ma et al., 2024; Singh et al., 2026), failure predictors with PAC-Bayes guarantees (Farid et al., 2022),
+runtime monitors trained without failure data (Agia et al., 2024; Xu et al., 2025; Römer et al., 2025), probes and
+calibration on vision-language-action models' internals (Gu et al., 2025; Zollo & Zemel, 2025; Huang et al., 2026;
+Shangguan et al., 2026), and VLM failure reasoning (Z. Liu et al., 2023; Duan et al., 2024; Pacaud et al., 2025), which
+benchmarks find unreliable on contact-rich tasks (Navasardyan et al., 2026). Outcomes are also much easier to recognize
+after execution than to predict before it (Hong et al., 2026), as our V0 shows (§6.3). Nearly all of this work ends in a
+threshold or budget rule. Our results suggest what a belief adds on top: the calibrated predictor already decides when
+to give up, and a model of how attempts fail decides how to retry.
+
+**Uncertainty, abstention and deferral in machine learning and LLMs.** The one-shot version of "ask or act" is selective
+classification (Geifman & El-Yaniv, 2017) and learning to defer to an expert (Madras et al., 2017; Mozannar & Sontag,
+2020), built on calibration (Guo et al., 2017; Platt, 1999), ensembles (Lakshminarayanan et al., 2016) and conformal
+prediction (Angelopoulos & Bates, 2021). For language models, work studies whether models know what they know (Kadavath
+et al., 2022; Lin et al., 2022), semantic and conformal uncertainty for generation (Kuhn et al., 2023; Quach et al.,
+2023), abstention (Wen et al., 2024) and when to ask clarifying questions (Kuhn et al., 2022; Zhang & Choi, 2023;
+Andukuri et al., 2024). Agents still ask for help poorly (Trinh et al., 2026). These are mostly single decisions; in our
+problem asking ends the episode, so the value of one more try depends on what the next failure would reveal.
+
+**Planning and learning.** We solve the belief POMDP (Kaelbling et al., 1998) exactly and compare it with QMDP (Littman
+et al., 1995), whose one-step-lookahead assumption also underlies hindsight optimization in shared autonomy (Javdani et
+al., 2015). B9 uses fitted Q-iteration (Ernst et al., 2005). The learned low-level policy is π0.5 (Physical
+Intelligence et al., 2025), a successor of π0 (Black et al., 2024); V1 uses DINOv2 features (Oquab et al., 2023).
 
 ## 3. Problem formulation
 
@@ -132,7 +176,7 @@ policy can do).
 success/failure; A4 no adjust action; A5 prior from images instead of features; A7 observation model that also
 conditions on the previous attempt's outcome (§6.5).
 
-**Statistics.** Mean reward per episode with 95% bootstrap CIs (10,000 resamples); differences between methods are
+**Statistics.** Mean reward per episode with 95% bootstrap CIs (10,000 resamples; Efron & Tibshirani, 1993); differences between methods are
 paired by test start.
 
 ## 6. Results
@@ -449,10 +493,145 @@ test episodes, the results are too noisy to rank methods.
 
 ## 9. Conclusion and future work
 
-TODO (team): two short paragraphs. Future work: condition on longer histories (the previous action as well as its outcome); an INSPECT action that gathers information before acting; closed-loop and real-robot
-evaluation; more pi0.5 data so the learned-policy results can rank methods.
+TODO (team): two short paragraphs of conclusion. Suggested points: learned help policies clearly beat fixed rules; a
+belief over hidden difficulty beats thresholding a calibrated success predictor by a modest, repeatable margin; the gain
+comes from the start-state prior and from choosing how to retry, not from lookahead.
 
-## Appendix: reproducing the numbers
+### What's next
+
+Ordered from cheapest to most ambitious. The first three could be done with the data we already have.
+
+1. **Longer histories in the observation model.** A7 conditions on the previous outcome; conditioning on the previous
+   action as well, with the same back-off to the simpler model when data is thin, is the natural next step. Check it on
+   the fresh starts, as we did for A7.
+2. **A learned observation model from the policy's own features.** Replace the counted outcome table with a calibrated
+   probe on image or policy features, as in SAFE (Gu et al., 2025) and VLAConf (Huang et al., 2026). This would let the
+   planner use evidence from *during* an attempt rather than only its final outcome, and would extend it to learned
+   policies such as π0.5.
+3. **Guarantees on the ask decision.** Combine the belief with conformal calibration (Angelopoulos & Bates, 2021; Ren et
+   al., 2023) so that, for example, the rate of "asked although the robot would have succeeded" is bounded.
+4. **An INSPECT action.** Let the robot pay a small cost to gather information before acting (a closer look, a light
+   touch). This is where full POMDP planning should beat QMDP, which undervalues pure information gathering (Rosenthal
+   & Veloso, 2011); in our current problem every action either acts or ends the episode, so QMDP loses nothing.
+5. **A realistic cost of asking.** Our help cost is a constant. In practice it depends on whether a person is nearby,
+   how busy they are and how often the robot has already asked (Rosenthal & Veloso, 2011; Hoque et al., 2022; Banerjee
+   et al., 2026). Making it part of the state is a small change to the POMDP.
+6. **Richer help than "a person finishes the task".** A person could instead give a hint (which approach to try) or a
+   diagnosis, as in work on asking what to request (Nguyen et al., 2021) and on corrective dialogue (Pathak & Krishna,
+   2026). This makes the ask action an information-gathering action rather than an episode-ending one.
+7. **Learned policies and real robots.** Collect enough π0.5 trees to rank the methods (the shelf policy needs to succeed
+   more often first), run the top methods closed-loop, and move to a real robot, where outcomes are not repeatable and
+   the counterfactual trees can only be approximated.
+
+## References
+
+Ordered by first author. Years are the arXiv year; a venue is given where we are sure of it.
+
+- Agia, C., et al. (2024). *Unpacking Failure Modes of Generative Policies: Runtime Monitoring of Consistency and Progress*. CoRL 2024. arXiv:2410.04640.
+- Ahn, M., et al. (2022). *Do As I Can, Not As I Say: Grounding Language in Robotic Affordances*. CoRL 2022. arXiv:2204.01691.
+- Andukuri, C., et al. (2024). *STaR-GATE: Teaching Language Models to Ask Clarifying Questions*. arXiv:2403.19154.
+- Angelopoulos, A. N. and Bates, S. (2021). *A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification*. arXiv:2107.07511.
+- Banerjee, R., et al. (2026). *A Human-in-the-Loop Confidence-Aware Failure Recovery Framework for Modular Robot Policies*. HRI 2026. arXiv:2602.10289.
+- Black, K., et al. (2024). *π0: A Vision-Language-Action Flow Model for General Robot Control*. arXiv:2410.24164.
+- Chen, M., et al. (2018). *Trust-Aware Decision Making for Human-Robot Collaboration: Model Learning and Planning*. arXiv:1801.04099.
+- Chung, J. J., Milliken, L., Hollinger, G. A. and Tumer, K. (2017). *When to Ask for Help: Introspection in Multi-Robot Teams*. workshop paper. https://jenjenchung.github.io/anthropomorphic/Papers/Chung2017ask.pdf
+- Du, Y., et al. (2023). *Vision-Language Models as Success Detectors*. arXiv:2303.07280.
+- Duan, J., et al. (2024). *AHA: A Vision-Language-Model for Detecting and Reasoning Over Failures in Robotic Manipulation*. ICLR 2025. arXiv:2410.00371.
+- Efron, B. and Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. Chapman & Hall.
+- Ernst, D., Geurts, P. and Wehenkel, L. (2005). *Tree-Based Batch Mode Reinforcement Learning*. JMLR 6 (fitted Q-iteration).
+- Farid, A., et al. (2022). *Failure Prediction with Statistical Guarantees for Vision-Based Robot Control*. arXiv:2202.05894.
+- Geifman, Y. and El-Yaniv, R. (2017). *Selective Classification for Deep Neural Networks*. NeurIPS 2017. arXiv:1705.08500.
+- Gu, Q., et al. (2025). *SAFE: Multitask Failure Detection for Vision-Language-Action Models*. arXiv:2506.09937.
+- Guo, C., et al. (2017). *On Calibration of Modern Neural Networks*. ICML 2017. arXiv:1706.04599.
+- Hong, S., et al. (2026). *Hindsight Unlocks Robot Test-Time Compute*. arXiv:2611.39882.
+- Hoque, R., et al. (2021). *ThriftyDAgger: Budget-Aware Novelty and Risk Gating for Interactive Imitation Learning*. ICRA 2022. arXiv:2109.08273.
+- Hoque, R., et al. (2022). *Fleet-DAgger: Interactive Robot Fleet Learning with Scalable Human Supervision*. CoRL 2022. arXiv:2206.14349.
+- Huang, D., et al. (2026). *VLAConf: Calibrated Task-Success Confidence for Vision-Language-Action Models*. arXiv:2605.29605.
+- Javdani, S., et al. (2015). *Shared Autonomy via Hindsight Optimization*. RSS 2015. arXiv:1503.07619.
+- Jiang, Y., et al. (2026). *Learning When a Robot Should Ask For Help: Adaptive Intervention Requests in Human-Robot Teaming*. arXiv:2611.31925.
+- Kadavath, S., et al. (2022). *Language Models (Mostly) Know What They Know*. arXiv:2207.05221.
+- Kaelbling, L. P., Littman, M. L. and Cassandra, A. R. (1998). *Planning and Acting in Partially Observable Stochastic Domains*. Artificial Intelligence 101.
+- Kuhn, L., et al. (2022). *CLAM: Selective Clarification for Ambiguous Questions with Generative Language Models*. arXiv:2212.07769.
+- Kuhn, L., et al. (2023). *Semantic Uncertainty: Linguistic Invariances for Uncertainty Estimation in Natural Language Generation*. ICLR 2023. arXiv:2302.09664.
+- Lakshminarayanan, B., et al. (2016). *Simple and Scalable Predictive Uncertainty Estimation using Deep Ensembles*. NeurIPS 2017. arXiv:1612.01474.
+- Liang, K., et al. (2024). *Introspective Planning: Aligning Robots' Uncertainty with Inherent Task Ambiguity*. NeurIPS 2024. arXiv:2402.06529.
+- Lin, S., et al. (2022). *Teaching Models to Express Their Uncertainty in Words*. arXiv:2205.14334.
+- Littman, M. L., Cassandra, A. R. and Kaelbling, L. P. (1995). *Learning Policies for Partially Observable Environments: Scaling Up*. ICML 1995 (introduces QMDP).
+- Liu, H., et al. (2022). *Robot Learning on the Job: Human-in-the-Loop Autonomy and Learning During Deployment*. RSS 2023. arXiv:2211.08416.
+- Liu, H., et al. (2023). *Model-Based Runtime Monitoring with Interactive Imitation Learning*. ICRA 2024. arXiv:2310.17552.
+- Liu, Z., et al. (2023). *REFLECT: Summarizing Robot Experiences for Failure Explanation and Correction*. CoRL 2023. arXiv:2306.15724.
+- Ma, Y. J., et al. (2024). *Vision Language Models are In-Context Value Learners*. ICLR 2025. arXiv:2411.04549.
+- Madras, D., et al. (2017). *Predict Responsibly: Improving Fairness and Accuracy by Learning to Defer*. NeurIPS 2018. arXiv:1711.06664.
+- Mangalindan, D. H., et al. (2024). *When To Seek Help: Trust-Aware Assistance Seeking in Human-Supervised Autonomy*. arXiv:2410.20496.
+- Menda, K., et al. (2018). *EnsembleDAgger: A Bayesian Approach to Safe Imitation Learning*. IROS 2019. arXiv:1807.08364.
+- Mozannar, H. and Sontag, D. (2020). *Consistent Estimators for Learning to Defer to an Expert*. ICML 2020. arXiv:2006.01862.
+- Mullen, J. F. and Manocha, D. (2024). *LBAP: Improved Uncertainty Alignment of LLM Planners using Bayesian Inference*. arXiv:2403.13198.
+- Navasardyan, Z., et al. (2026). *FailBench: How Reliable are VLMs at Judging Robot Task Success?*. arXiv:2609.03611.
+- Nguyen, K. and Daumé, H. (2019). *Help, Anna! Visual Navigation with Natural Multimodal Assistance via Retrospective Curiosity-Encouraging Imitation Learning*. EMNLP 2019. arXiv:1909.01871.
+- Nguyen, K., et al. (2018). *Vision-based Navigation with Language-based Assistance via Imitation Learning with Indirect Intervention*. CVPR 2019. arXiv:1812.04155.
+- Nguyen, K., et al. (2021). *A Framework for Learning to Request Rich and Contextually Useful Information from Humans*. arXiv:2110.08258.
+- Oquab, M., et al. (2023). *DINOv2: Learning Robust Visual Features without Supervision*. arXiv:2304.07193.
+- Pacaud, P., et al. (2025). *Guardian: Detecting Robotic Manipulation Failures with Vision-Language Models*. arXiv:2512.01946.
+- Pathak, E. and Krishna, L. (2026). *When Should a Failing Robot Ask? Initiating Corrective Human-Robot Dialogue from Audited Sensor Evidence*. arXiv:2609.21942.
+- Physical Intelligence, et al. (2025). *π0.5: a Vision-Language-Action Model with Open-World Generalization*. arXiv:2504.16054.
+- Platt, J. (1999). *Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods*. Advances in Large Margin Classifiers (Platt scaling).
+- Quach, V., et al. (2023). *Conformal Language Modeling*. ICLR 2024. arXiv:2306.10193.
+- Ramrakhya, R., et al. (2025). *Grounding Multimodal LLMs to Embodied Agents that Ask for Help with Reinforcement Learning*. arXiv:2504.00907.
+- Ren, A. Z., et al. (2023). *Robots That Ask For Help: Uncertainty Alignment for Large Language Model Planners*. CoRL 2023. arXiv:2307.01928.
+- Rosenthal, S. and Veloso, M. (2011). *Modeling Humans as Observation Providers using POMDPs*. RO-MAN 2011. http://www.rosenthalphd.com/papers/Rosenthal_ROMAN11.pdf
+- Römer, R., et al. (2025). *Failure Prediction at Runtime for Generative Robot Policies*. NeurIPS 2025. arXiv:2510.09459.
+- Shangguan, Z., et al. (2026). *Introspective Features for Failure Prediction in Vision-Language-Action Models*. arXiv:2612.06308.
+- Singh, S., et al. (2026). *SeeQ: Training Generalist Value Functions for Long-Horizon Robotic Manipulation*. arXiv:2609.22085.
+- Trinh, T., et al. (2026). *HiL-Bench (Human-in-Loop Benchmark): Do Agents Know When to Ask for Help?*. arXiv:2604.09408.
+- Wang, J., et al. (2025). *CoFineLLM: Conformal Finetuning of LLMs for Language-Instructed Robot Planning*. arXiv:2511.06575.
+- Wen, B., et al. (2024). *Know Your Limits: A Survey of Abstention in Large Language Models*. arXiv:2407.18418.
+- Xu, C., et al. (2025). *Can We Detect Failures Without Failure Data? Uncertainty-Aware Runtime Failure Detection for Imitation Learning Policies*. RSS 2025. arXiv:2503.08558.
+- Zhang, J. and Cho, K. (2016). *Query-Efficient Imitation Learning for End-to-End Autonomous Driving*. AAAI 2017. arXiv:1605.06450.
+- Zhang, M. J. Q. and Choi, E. (2023). *Clarify When Necessary: Resolving Ambiguity Through Interaction with LMs*. arXiv:2311.09469.
+- Zollo, T. P. and Zemel, R. (2025). *Confidence Calibration in Vision-Language-Action Models*. arXiv:2507.17383.
+
+## Appendix A: Scope of the experiments
+
+What we ran, how big each experiment is, what it is used for, and what we deliberately left out. The claims C1–C4 are
+defined in `SCOPE.md`.
+
+**The decision problem (fixed for every experiment).** Up to 3 attempts; actions attempt, adjust, ask; reward +10 for
+an unaided success, −c_help for asking, −c_fail per failed attempt, −5 extra for knocking the object off the shelf.
+Defaults c_help = 3, c_fail = 0.5; every result is also computed on the 15-setting grid c_help ∈ {1, 2, 3, 5, 8} ×
+c_fail ∈ {0.5, 1, 2}.
+
+| Experiment | Low-level policy | Data | Size | What it supports | Status |
+|---|---|---|---|---|---|
+| **Main result** | Scripted expert | Shelf counterfactual trees (Nov 14) | 1,265 trees; split 60/15/25 by start; 488 test trees (149 easy, 99 recoverable, 240 infeasible) | C1, C2, C3; §6.1–6.6 | Done; re-run from scratch Nov 28, identical |
+| Ablations A1–A5, A7 | Scripted expert | Same test trees | 488 | Where the gain comes from; §6.2, §6.5 | Done |
+| Other data splits | Scripted expert | Same trees, 4 more split seeds | 473–500 test trees each | C2 is not one split's accident; §6.7 | Done |
+| Fresh starts | Scripted expert | New shelf trees (Nov 29), seeds disjoint from the original data | 880 trees (20 starts × 11 objects × 4 fault conditions), 8,994 attempts | Untouched confirmation of C2 and A7; §6.7 | Done; on Drive |
+| Difficulty breakdown | Scripted expert | Test + fresh trees | 488 + 880 | The gain is on recoverable starts; §6.8 | Done |
+| Plain-numbers views | Scripted expert | Test + fresh trees | 488 + 880 | Share of possible gain, start-by-start counts; §6.9 | Done |
+| Determinism check | Scripted expert | 220 fresh starts re-collected | 2,278 attempts | Scoring on trees equals live execution in our simulator | Done; all identical |
+| Drawer | Scripted planner | Logged drawer runs (one path per episode) | 67 test episodes | Second task; cannot separate methods; §7.1 | Done |
+| π0.5 drawer | π0.5, LoRA, 5,000 steps | Drawer help runs | 29 test episodes | C4: pipeline runs on a learned policy; §7.2 | Done |
+| π0.5 shelf | π0.5, LoRA, 7,000 steps | Shelf trees from the learned policy | 21 test starts (17 infeasible) | C4; too weak to rank methods; §7.3 | Done |
+
+**Methods compared (13 plus oracles).** B1 never ask, B2 always ask, B3 ask after k failures, B4 random at matched help
+rate; B5 predict once, B6 threshold on V0 (main baseline), B6′ threshold on V1, B7 myopic expected utility; B9 fitted
+Q-iteration; Ours (belief POMDP, exact value iteration); B8 QMDP; A7 (Ours with the previous outcome); oracles O1
+(knows the difficulty) and O2 (knows every outcome).
+
+**Protocol.** Everything learned is fit on train; thresholds, k and calibration are tuned on calibration separately for
+each cost setting; test (and the fresh starts) are used only for scoring. 95% bootstrap CIs with 10,000 resamples,
+paired by start.
+
+**Deliberately out of scope** (see `SCOPE.md` §5): more π0.5 training or data collection; a CNN/RNN help policy trained
+with RL (B9 covers the RL comparison); the INSPECT action; new tasks or objects (the kitchen asset set has no cups);
+real-robot deployment; closed-loop runs beyond the determinism check; V1 on the drawer (no image features for the drawer
+frames).
+
+**Known gaps a reader may ask about.** The main result uses a scripted expert, not a learned policy. Difficulty is
+defined by outcomes within three attempts. Held-out generalization is two objects (orange, metal spoon). A7 was designed
+after inspecting a test episode and is reported as a confirmed ablation, not as the main method.
+
+## Appendix B: Reproducing the numbers
 
 ```bash
 source env.sh
