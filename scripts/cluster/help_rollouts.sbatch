@@ -37,8 +37,11 @@ rsync -a "$SRC/$STEP/params" "$SRC/$STEP/assets" "$CK/"
 echo "staged checkpoint $(du -sh "$CK" | cut -f1)  $(date +%T)"
 
 cd "$REPO"
+# a free port of our own: jobs on the same node must not share one (on 8000, every job's workers reached whichever
+# server bound first, and all died when that job ended: jobs 18920380-2)
+PORT=$($PY -c "import socket; s = socket.socket(); s.bind(('', 0)); print(s.getsockname()[1])")
 XLA_PYTHON_CLIENT_MEM_FRACTION=0.5 $PY scripts/openpi_run.py serve shelf --full --repo help/shelf_pi05 --root "$HELP" \
-    --ckpt-root "$LOCAL/ckpt" --exp "$EXP" --step "$STEP" --features --port 8000 > "$LOCAL/server.log" 2>&1 &
+    --ckpt-root "$LOCAL/ckpt" --exp "$EXP" --step "$STEP" --features --port "$PORT" > "$LOCAL/server.log" 2>&1 &
 SERVER=$!
 
 # the simulator: xemb-vla's kitchen worktree and assets copied from the Mac (help_robot/sim), its conda env
@@ -77,17 +80,18 @@ trap 'echo "wall-clock warning $(date +%T)"; sync_out' USR1
 trap 'kill $SYNC $SERVER 2>/dev/null || true; sync_out; cp "$LOCAL/server.log" "$DEST/server_$SLURM_JOB_ID.log" || true; rm -rf "$LOCAL"' EXIT
 
 for i in $(seq 180); do    # loading and compiling takes a few minutes
-    if grep -q "^serving" "$LOCAL/server.log" && $SIMPY -c "import socket; socket.create_connection(('localhost', 8000), 2)" 2>/dev/null; then break; fi
+    if grep -q "^serving" "$LOCAL/server.log" && $SIMPY -c "import socket; socket.create_connection(('localhost', $PORT), 2)" 2>/dev/null; then break; fi
     kill -0 $SERVER 2>/dev/null || { echo "server died"; tail -40 "$LOCAL/server.log"; exit 1; }
     sleep 10
 done
 grep "^serving" "$LOCAL/server.log"
+kill -0 $SERVER 2>/dev/null || { echo "server died after start"; tail -40 "$LOCAL/server.log"; exit 1; }
 
 # NW workers at a time; each logs to $OUT/<mode>/<object>.log
-export OUT KIND SAMPLES SIMPY SIMPATH
+export OUT KIND SAMPLES SIMPY SIMPATH PORT
 # $0 mode, $1 object, $2 shard, $3 its first seed, $4 its number of starts (pi05_rollouts.seeds_for)
 xargs -P "$NW" -L 1 bash -c 'd=$OUT/$0/s$2; PYTHONPATH=$SIMPATH $SIMPY scripts/pi05_rollouts.py "$KIND" \
-    --policy ws://localhost:8000 --out "$d" --mode "$0" --objects "$1" --episodes "$4" --samples "$SAMPLES" \
+    --policy "ws://localhost:$PORT" --out "$d" --mode "$0" --objects "$1" --episodes "$4" --samples "$SAMPLES" \
     --seed0 "$3" > "$d/$1.log" 2>&1; echo "$0 $1 s$2 exit $? $(date +%T): $(tail -1 "$d/$1.log")"' \
     < "$LOCAL/jobs.txt" &
 WORK=$!
