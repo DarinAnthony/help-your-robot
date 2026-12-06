@@ -45,8 +45,11 @@ def pick(trees, obj):
     easy = first(lambda t: t.difficulty == "easy")
     # a recoverable start where the normal attempt fails and the adjusted approach works straight away
     rec = first(lambda t: t.difficulty == "recoverable" and t.nodes["D"]["outcome"] == "success")
-    # an infeasible start whose first tries fail without knocking the object off (so the full ADD path exists)
-    inf = first(lambda t: t.difficulty == "infeasible" and "ADD" in t.nodes)
+    # infeasible: the roll of tape (12.8 cm across, wider than the gripper's 8 cm opening, 500 g); none of its 115
+    # starts succeeds. Prefer a start where both first tries fail the same way and the full ADD path exists.
+    tape = [t for t in tr if t.object == "tape" and t.difficulty == "infeasible" and "ADD" in t.nodes]
+    same = [t for t in tape if t.nodes["A"]["outcome"] == t.nodes["D"]["outcome"] == t.nodes["ADD"]["outcome"]]
+    inf = (same or tape or [first(lambda t: t.difficulty == "infeasible" and "ADD" in t.nodes)])[0]
     return easy, rec, inf
 
 
@@ -64,13 +67,11 @@ def fig_difficulty(examples, out):
 
     rows = [("Easy", "The normal first attempt works.\nAsking would waste 3 points.", examples[0]),
             ("Recoverable", "The normal attempt fails, but\nanother try works (here: the\nadjusted approach).", examples[1]),
-            ("Infeasible", "Nothing works within three tries:\nthe best move is to ask at once.", examples[2])]
+            ("Infeasible", "Nothing works within three tries:\nthe best move is to ask at once.\nThe tape roll is 12.8 cm across\n(the gripper opens to 8 cm) and\nweighs 500 g: none of its 115\nstarts succeeds.", examples[2])]
     fig, axes = plt.subplots(3, 4, figsize=(14, 8.4), facecolor=SURFACE,
                              gridspec_kw={"width_ratios": [1, 1, 1, 1]})
     for r, (name, desc, t) in enumerate(rows):
         cols = [("start", ""), ("after 1 attempt", "A"), ("after 1 adjust", "D")]
-        if name == "Infeasible":
-            cols.append(("after attempt, adjust, adjust", "ADD"))
         for j in range(4):
             ax = axes[r, j]
             ax.set_xticks([]), ax.set_yticks([])
@@ -89,7 +90,6 @@ def fig_difficulty(examples, out):
             if o:
                 ax.set_xlabel(label(o), fontsize=11, color=GOOD if o == "success" else BAD, weight="bold")
         axes[r, 0].set_ylabel(f"{name}\n({t.object.replace('_', ' ')})", fontsize=12, color=INK, weight="bold")
-    axes[2, 3].set_title("after attempt, adjust, adjust", fontsize=10, color=INK2, loc="left")
     fig.tight_layout(h_pad=2.2)
     fig.savefig(out, dpi=150, facecolor=SURFACE)
     print("wrote", out)

@@ -118,10 +118,13 @@ every node) and record outcomes and frames at each node. A help policy then only
 its reward is computed exactly. There are 1,265 trees (start × fault condition). Starts of training objects are split
 60/15/25 into train/calibration/test by start, so a start never appears in two splits; held-out objects are test only.
 The test set has 488 trees: 149 easy, 99 recoverable, 240 infeasible.
+"Infeasible" is relative to this robot and its two approaches, not to physics: across all trees, infeasible starts fail
+mostly because the grasp pose is out of reach (50%) or the grasp closes on nothing (39%); slips (8%) and placement
+misses (3%) are rare.
 
 ![Example starts and tree](../help_eval/expert/difficulty_examples.png)
 
-*Figure 0a. One easy, one recoverable and one infeasible start from the training split (scene camera at the end of each
+*Figure 0a. One easy, one recoverable and one infeasible start (the 12.8 cm, 500 g tape roll) from the training split (scene camera at the end of each
 try; green = success, red = failure). Figure 0b (`reports/help_eval/expert/tree_example.png`) draws the recoverable
 start's full tree. TODO (team): keep one of these as the paper's first figure if space allows.*
 

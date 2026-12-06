@@ -87,8 +87,14 @@ of three kinds, based on what actually happened when we tried everything:
 
 *Three real starts from the training data, seen from the scene camera at the end of each try. Green border: the try
 succeeded; red: it failed, with the failure type underneath. The recoverable tomato is out of reach for the normal
-grasp but the adjusted approach gets it. The infeasible banana slips out of the gripper whatever the robot does. The
-robot can't tell these apart from the start frame alone; that is the hidden state.*
+grasp, but the adjusted approach gets it. The infeasible example is a roll of tape, 12.8 cm across (the gripper opens to
+8 cm) and 500 g: the controller can't find a hand pose that reaches a grasp, and none of its 115 starts succeeds. The
+robot can't tell easy from recoverable from the start frame alone; that is the hidden state.*
+
+**What "infeasible" means here.** It is defined by outcomes: *this* robot, with its two approaches, fails all three
+tries. It does not mean a person couldn't do it. In our data the infeasible starts fail mostly because the grasp pose is
+out of the arm's reach (50%) or the fingers close on nothing (39%, e.g. the thin metal spoon); slips (8%) and missed
+placements (3%) are rare. That is what matters for the decision: if no try can work, asking at once is best.
 
 So the robot is making decisions with incomplete information. In CS 238 terms this is a **POMDP** (a partially
 observable Markov decision process): the hidden state is the difficulty, the actions are attempt, adjust and ask, and
