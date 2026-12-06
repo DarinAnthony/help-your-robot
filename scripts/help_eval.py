@@ -26,6 +26,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from helpsim.help import policies as P  # noqa: E402
+from helpsim.help import vla as VLA  # noqa: E402
 from helpsim.help.models import calibration_metrics  # noqa: E402
 from helpsim.help.trees import (DIFFICULTIES, FAMILIES, Costs, assign_folds, best_value, decision_points,  # noqa: E402
                                 default_success, load_drawer_trees, load_trees, rollout)
@@ -36,7 +37,11 @@ DEFAULT = (3, 0.5)
 TAUS = np.linspace(0, 1, 51)
 B = 10_000
 A7 = "A7 Ours + previous outcome"
+A8 = "A8 Ours, image prior + image score (vision only)"
+A9 = "A9 Ours, tuned image prior (vision only)"
 PREV_STRENGTHS = (0.5, 1, 2, 5, 10, 25)      # A7's back-off pseudo-counts, tuned on cal
+OURS_VLA = "Ours-VLA belief + pi0.5 signals"
+B14 = "B14 spread + probe threshold"
 
 
 def group(t) -> str:
@@ -138,11 +143,23 @@ def evaluate(trees, family, rng, costs_grid, emb=None, spread_key: str = "arm_st
         V1 = P.ImageValueModel(emb).fit(train, cal)
         head_img = P.ImageDifficultyHead(emb).fit(train)
         Vs["V1"], heads["difficulty_img"] = V1, head_img
+        # A8: the outcome model also sees V1's score after each failure (low / high), out-of-fold on train
+        t0 = time.time()
+        P.attach_image_scores(V1, train, cal + test)
+        obs_img = P.ObservationModel(spec, spread_key="v1").fit(train)
+        head_img9 = P.ImageDifficultyHead(emb).fit(train, cal)      # A9: image prior tuned on cal, as V1 is
+        print(f"A9 image prior: PCA {head_img9.n_pc}, l2 {head_img9.l2}", flush=True)
+        heads["difficulty_img_tuned"] = head_img9
+        print(f"A8 image scores attached in {time.time() - t0:.0f}s (median {obs_img.spread_thr:.3f})", flush=True)
         print(f"V1 fit in {time.time() - t0:.0f}s (PCA {V1.n_pc}, l2 {V1.l2})", flush=True)
+    vla = vla_setup(train, cal, test, spec, heads.get("difficulty_img_tuned")) if family == "pi05" else None
     res = {"folds": {f: len([t for t in trees if t.fold == f]) for f in ("train", "cal", "test")},
            "test_groups": {g: sum(group(t) == g for t in test) for g in sorted({group(t) for t in test})},
            "test_difficulty": {d: sum(t.difficulty == d for t in test) for d in DIFFICULTIES},
            "predictors": predictor_metrics(Vs, heads, test), "costs": {}}
+    if vla:
+        res["predictors"].update(vla_predictor_metrics(vla, test))
+        res["vla_setup"] = vla["info"]
     if emb is not None:
         res["V1_selection"] = {"pca": V1.n_pc, "l2": V1.l2, "cal_nll": {f"{k[0]},{k[1]:g}": v for k, v in V1.nll.items()}}
     for c_help in costs_grid[0]:
@@ -202,14 +219,107 @@ def evaluate(trees, family, rng, costs_grid, emb=None, spread_key: str = "arm_st
                 diffs[A7] = paired(rows["Ours belief POMDP"], r7, rng_a7)
                 a7 = {"prev_strength": float(s7), "minus_b6": paired(r7, rows["B6 Vk threshold"], rng_a7),
                       "minus_b8": paired(r7, rows["B8 QMDP"], rng_a7)}
+            vis = {}
+            if emb is not None:
+                # Vision only: nothing about the object's size, mass or friction. A5 (prior from the start frames, outcome
+                # model from observed outcomes) against B6' (V1 from frames + proprioception + history) and the simple
+                # rules. Its own rng, so adding it leaves every other number as is.
+                rng_vis = np.random.default_rng(11)
+                a5 = rows["A5 Ours, image prior"]
+                vis = {name: paired(a5, rows[name], rng_vis) for name in
+                       ("B6' V1_k threshold (images)", "B1 never ask", f"B3 ask after k={k_best}", "B2 always ask")}
+                # A8 (vision only): image prior + V1 score in each failure observation. Designed after seeing the A5
+                # results, so it is confirmed on the fresh starts (scripts/fresh_eval.py).
+                r8 = score(test, P.BeliefPlanner(obs_img, head_img, c), c)
+                summ[A8] = summarize(r8, o2, rng_vis)
+                r9 = score(test, P.BeliefPlanner(obs, head_img9, c), c)
+                summ[A9] = summarize(r9, o2, rng_vis)
+                vis["A9"] = {name: paired(r9, rows[name], rng_vis) for name in
+                             ("B6' V1_k threshold (images)", "B1 never ask", f"B3 ask after k={k_best}",
+                              "A5 Ours, image prior", "Ours belief POMDP")}
+                vis["A8"] = {name: paired(r8, rows[name], rng_vis) for name in
+                             ("B6' V1_k threshold (images)", "B1 never ask", f"B3 ask after k={k_best}",
+                              "A5 Ours, image prior", "Ours belief POMDP")}
+            vla_res = vla_methods(vla, cal, test, c, o2, summ, rows) if vla else {}
             tuned_v1 = {"tau_B6'": float(tau6i)} if emb is not None else {}
             res["costs"][f"{c_help},{c_fail}"] = {"c_help": c_help, "c_fail": c_fail, "tuned": {**tuned_v1, "tau_B6": float(tau6),
                                                   "tau_B5": float(tau5), "k_B3": k_best, "q_B4": q},
-                                                  "methods": summ, "ours_minus": diffs, **({"a7": a7} if a7 else {})}
+                                                  "methods": summ, "ours_minus": diffs, **({"a7": a7} if a7 else {}),
+                                                  **({"vision_only": vis} if vis else {}),
+                                                  **({"vla": vla_res} if vla_res else {})}
             print(f"c_help {c_help} c_fail {c_fail}: Ours {summ['Ours belief POMDP']['reward']:.2f}  "
                   f"B6 {summ['B6 Vk threshold']['reward']:.2f}  B1 {summ['B1 never ask']['reward']:.2f}  "
                   f"O2 {summ['O2 clairvoyant']['reward']:.2f}  ({time.time() - t0:.0f}s)", flush=True)
     return res
+
+
+# ---------------------------------------------------------------- pi0.5's own signals (report §5.1, §7.5)
+def vla_setup(train, cal, test, spec, image_head) -> dict | None:
+    """Success predictors from pi0.5's chunk spread and backbone probe, their scores at every node, and Ours-VLA's
+    observation model and prior. None when the trees carry no signals (pi05_rollouts.py without --samples)."""
+    if not VLA.has_signals(train):
+        return None
+    t0 = time.time()
+    probe = VLA.Probe()
+    M = {"spread": VLA.SignalModel("spread").fit(train, cal)}
+    if probe.has(train):
+        M["probe"] = VLA.SignalModel("probe", probe).fit(train, cal)
+        M["both"] = VLA.SignalModel("both", probe).fit(train, cal)
+    main = M.get("both", M["spread"])
+    VLA.attach_scores(main, train, cal + test, key="p_vla")
+    obs_vla = P.ObservationModel(spec, spread_key="p_vla", spread_bins=3).fit(train)
+    obs_spread = P.ObservationModel(spec, spread_key=VLA.SPREAD_KEY).fit(train)        # A6: raw spread, two bins
+    roots = [t.nodes[""]["state"]["spread"]["p_vla"] for t in train if "p_vla" in (t.nodes[""]["state"].get("spread") or {})]
+    base = image_head if image_head is not None else (lambda t, f=None: np.ones(3) / 3)
+    prior = VLA.ScorePrior(base, "p_vla", np.quantile(roots, [1 / 3, 2 / 3])).fit(train)
+    info = {"signals": sorted(M), "probe_pca_l2": [getattr(M.get("probe"), "n_pc", None), getattr(M.get("probe"), "l2", None)],
+            "both_pca_l2": [getattr(M.get("both"), "n_pc", None), getattr(M.get("both"), "l2", None)],
+            "score_bins": [float(x) for x in obs_vla.spread_thr], "prior_from": "images" if image_head is not None else "uniform"}
+    print(f"pi0.5 signals {info} ({time.time() - t0:.0f}s)", flush=True)
+    return {"train": train, "M": M, "main": main, "obs": obs_vla, "obs_spread": obs_spread, "prior": prior, "info": info}
+
+
+def vla_predictor_metrics(vla, test) -> dict:
+    out = {}
+    for name, m in vla["M"].items():
+        pts = list(decision_points(test))
+        p = np.array([m(v) for _, _, v in pts])
+        y = np.array([default_success(t, path) for t, path, _ in pts], int)
+        out[f"VLA P(success | {name})"] = {"n": len(y), "base_rate": float(y.mean()), **calibration_metrics(y, p)}
+    return out
+
+
+def vla_methods(vla, cal, test, c, o2, summ, base_rows) -> dict:
+    """B10-B14, B9' and Ours-VLA at one cost setting, scored on their own rng (every earlier number stays as is);
+    the paired differences are Ours-VLA - each."""
+    M, rng = vla["M"], np.random.default_rng(13)
+    th = lambda m: tune(cal, lambda g: P.v_threshold(m, g), TAUS, c)[0]
+    meth, tuned = {}, {}
+    tuned["B10"] = th(M["spread"])
+    meth["B10 learned spread threshold"] = P.v_threshold(M["spread"], tuned["B10"])
+    tuned["B11"], _ = tune(cal, VLA.raw_threshold, VLA.spread_grid(cal), c)
+    meth["B11 raw spread threshold"] = VLA.raw_threshold(tuned["B11"])
+    for eps in (0.1, 0.2):
+        tuned[f"B12_{eps}"] = VLA.conformal_tau(vla["main"], cal, eps)
+        meth[f"B12 conformal threshold (eps={eps})"] = P.v_threshold(vla["main"], tuned[f"B12_{eps}"])
+    if "probe" in M:
+        tuned["B13"] = th(M["probe"])
+        meth["B13 probe threshold"] = P.v_threshold(M["probe"], tuned["B13"])
+        tuned["B14"] = th(M["both"])
+        meth[B14] = P.v_threshold(M["both"], tuned["B14"])
+    meth["B9' fitted Q, VLA features"] = P.FittedQ(c, feat=VLA.vla_features(M)).fit(vla["train"])
+    meth["A6 Ours + raw spread (2 bins)"] = P.BeliefPlanner(vla["obs_spread"], vla["prior"].head, c)
+    meth[OURS_VLA] = P.BeliefPlanner(vla["obs"], vla["prior"], c)
+    meth["Ours-VLA, signals in observations only"] = P.BeliefPlanner(vla["obs"], vla["prior"].head, c)
+    rows = {n: score(test, pol, c) for n, pol in meth.items()}
+    for n, r in rows.items():
+        summ[n] = summarize(r, o2, rng)
+    ref = rows[OURS_VLA]
+    diffs = {n: paired(ref, r, rng) for n, r in rows.items() if n != OURS_VLA}
+    for n, r in base_rows.items():       # the simple rules and the image baselines, if present
+        if n.startswith(("B1 ", "B3 ", "B6' ", "A5 ")):
+            diffs[n] = paired(ref, r, rng)
+    return {"tuned": {k: float(v) for k, v in tuned.items()}, "ours_vla_minus": diffs}
 
 
 # ---------------------------------------------------------------- report
@@ -378,6 +488,39 @@ def summary_md(res: dict, family: str, figs: list[str]) -> str:
             L.append(f"| {cc['c_help']} | {cc['c_fail']} | {a['prev_strength']:g} | {m[A7]['reward']:.2f} | "
                      f"{-do['diff']:+.2f} [{-do['ci'][1]:+.2f}, {-do['ci'][0]:+.2f}] | {ci(a['minus_b6']['all'])} | "
                      f"{ci(a['minus_b8']['all'])} |")
+    if all("vision_only" in cc for cc in res["costs"].values()):
+        L += ["", "## Vision only (no object size, mass or friction): A5 Ours with the image prior vs. the image baselines", "",
+              "| c_help | c_fail | A5 | A8 | A9 | B6' | A5 − B6' (95% CI) | A8 − B6' (95% CI) | A9 − B6' (95% CI) | A9 − never ask (95% CI) | A9 − ask after k (95% CI) | A9 − Ours (object features) |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for cc in res["costs"].values():
+            v, m = cc["vision_only"], cc["methods"]
+            ci = lambda d: f"{d['diff']:+.2f} [{d['ci'][0]:+.2f}, {d['ci'][1]:+.2f}]"
+            k3 = next(n for n in v if n.startswith("B3"))
+            b6i = "B6' V1_k threshold (images)"
+            v8, v9 = v["A8"], v["A9"]
+            L.append(f"| {cc['c_help']} | {cc['c_fail']} | {m['A5 Ours, image prior']['reward']:.2f} | {m[A8]['reward']:.2f} | "
+                     f"{m[A9]['reward']:.2f} | {m[b6i]['reward']:.2f} | {ci(v[b6i]['all'])} | {ci(v8[b6i]['all'])} | "
+                     f"{ci(v9[b6i]['all'])} | {ci(v9['B1 never ask']['all'])} | {ci(v9[k3]['all'])} | "
+                     f"{ci(v9['Ours belief POMDP']['all'])} |")
+    if all("vla" in cc for cc in res["costs"].values()):
+        ci = lambda d: f"{d['diff']:+.2f} [{d['ci'][0]:+.2f}, {d['ci'][1]:+.2f}]"
+        cd = res["costs"][f"{DEFAULT[0]},{DEFAULT[1]}"]
+        L += ["", f"## pi0.5's own signals (report §5.1): {OURS_VLA} vs. thresholds on the same signals", "",
+              f"Setup: {res.get('vla_setup')}. Tuned on cal: {cd['vla']['tuned']}", "",
+              f"| method | reward (95% CI) | success | help | Ours-VLA − method (95% CI) |", "|---|---|---|---|---|"]
+        dd = cd["vla"]["ours_vla_minus"]
+        for name in [OURS_VLA] + list(dd):
+            if name not in cd["methods"]:
+                continue
+            s_ = cd["methods"][name]
+            L.append(f"| {name} | {s_['reward']:.2f} [{s_['reward_ci'][0]:.2f}, {s_['reward_ci'][1]:.2f}] | "
+                     f"{s_['success']:.2f} | {s_['help']:.2f} | {ci(dd[name]['all']) if name in dd else '—'} |")
+        L += ["", "| c_help | c_fail | Ours-VLA | B14 | Ours-VLA − B14 (95% CI) | Ours-VLA − never ask (95% CI) |",
+              "|---|---|---|---|---|---|"]
+        for cc in res["costs"].values():
+            dd, m = cc["vla"]["ours_vla_minus"], cc["methods"]
+            b14 = f"{m[B14]['reward']:.2f} | {ci(dd[B14]['all'])}" if B14 in dd else "— | —"
+            L.append(f"| {cc['c_help']} | {cc['c_fail']} | {m[OURS_VLA]['reward']:.2f} | {b14} | {ci(dd['B1 never ask']['all'])} |")
     L += ["", "## Predictors on test (V_k: P(success | the default continuation); V0 hand features, V1 DINOv2 frames + proprioception + history)", "",
           "| predictor | n | base rate | AUROC | Brier | NLL | ECE |", "|---|---|---|---|---|---|---|"]
     for k, s in res["predictors"].items():
@@ -405,6 +548,8 @@ def main() -> None:
     p.add_argument("--no-images", action="store_true", help="skip V1 even if <trees>/dinov2_vits14.npz exists")
     a = p.parse_args()
     trees = load_drawer_trees(a.trees, a.drawer_runs) if a.family == "drawer" else load_trees(a.trees, a.family)
+    if a.family == "pi05":
+        VLA.normalize_spread(trees)
     assign_folds(trees, seed=a.seed)
     print(f"{len(trees)} trees; folds", {f: sum(t.fold == f for t in trees) for f in ("train", "cal", "test")}, flush=True)
     grid = ((DEFAULT[0],), (DEFAULT[1],)) if a.quick else (C_HELP, C_FAIL)

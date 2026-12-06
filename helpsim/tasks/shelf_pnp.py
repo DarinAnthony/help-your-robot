@@ -49,6 +49,27 @@ FAULTS = {
 }
 
 
+def split_name(obj: str) -> tuple[str, float]:
+    """``"orange@3"`` -> ``("orange", 3.0)``: a kitchen object scaled up (held-out objects too big for the gripper)."""
+    base, _, scale = obj.partition("@")
+    return base, float(scale) if scale else 1.0
+
+
+def scale_object(ospec, base: str, s: float) -> None:
+    """Scale an object uniformly by ``s`` at constant density: geom sizes and positions and mesh scales by s, mass by
+    s^3, inertia by s^5. The kitchen objects collide with primitives (sphere, ellipsoid, box, cylinder), so this is
+    exact; their meshes are visual only."""
+    body = ospec.body(base)
+    for g in body.geoms:
+        g.size = np.asarray(g.size) * s
+        g.pos = np.asarray(g.pos) * s
+    for m in ospec.meshes:
+        m.scale = np.asarray(m.scale) * s
+    body.ipos = np.asarray(body.ipos) * s
+    body.mass = body.mass * s ** 3
+    body.inertia = np.asarray(body.inertia) * s ** 5
+
+
 def objects_dir() -> Path:
     import os
     return Path(os.environ["XEMB"]) / "envs" / "src_kitchen" / "objects"
@@ -75,11 +96,14 @@ class ShelfPnP:
         self.faults = {**FAULTS, **faults}
         spec = build_spec(station)
         odir = objects_dir()
-        ospec = mujoco.MjSpec.from_file(str(odir / f"{obj}.xml"))
+        base, scale = split_name(obj)
+        ospec = mujoco.MjSpec.from_file(str(odir / f"{base}.xml"))
         for asset in list(ospec.meshes) + list(ospec.textures):
             if asset.file and not Path(asset.file).is_absolute():
                 asset.file = str(odir / asset.file)
-        spec.worldbody.add_frame().attach_body(ospec.body(obj), "obj/", "")
+        if scale != 1.0:
+            scale_object(ospec, base, scale)
+        spec.worldbody.add_frame().attach_body(ospec.body(base), "obj/", "")
         # A synthetic third-person view of the shelf (no real camera stands here: the record's ZED 2i is calibrated for
         # the island station and from this cart sees the counter).
         eye, look = np.array(CABINET_CAM_EYE), np.array(CABINET_CAM_LOOK)
@@ -93,8 +117,8 @@ class ShelfPnP:
         self.obj = obj
         self.ik = ArmIK(self.model)
         m = self.model
-        self.obj_body = m.body(f"obj/{obj}").id
-        self.obj_qadr = m.jnt_qposadr[m.joint(f"obj/{obj}_free").id]
+        self.obj_body = m.body(f"obj/{base}").id
+        self.obj_qadr = m.jnt_qposadr[m.joint(f"obj/{base}_free").id]
         self.obj_geoms = set(np.flatnonzero(m.geom_bodyid == self.obj_body))
         self.pads = {m.body(f"{PREFIX}gripper/{s}_pad").id for s in ("left", "right")}
         self.grip_act = m.actuator(f"{PREFIX}gripper/fingers_actuator").id

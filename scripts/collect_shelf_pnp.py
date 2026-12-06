@@ -34,6 +34,9 @@ SPLITS = {
     "train": ["tomato", "egg", "drumstick", "wooden_ball", "banana", "waffle", "sponge", "duster", "tape"],
     "heldout_in_distribution": ["orange"],
     "heldout_hard": ["metal_spoon"],
+    # added 2026-12-05, appended so every earlier object keeps its seeds: unseen objects too big for the gripper (8 cm
+    # opening), made by scaling kitchen objects at constant density (helpsim/tasks/shelf_pnp.scale_object)
+    "heldout_big": ["orange@3", "wooden_ball@3", "tomato@2"],
 }
 MODES = {
     "nominal": {},

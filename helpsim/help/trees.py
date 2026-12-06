@@ -41,6 +41,11 @@ FAMILIES = {
 }
 DIFFICULTIES = ("easy", "recoverable", "infeasible")
 OBJECT_FEATURES = json.loads((Path(__file__).with_name("object_features.json")).read_text())
+for _name in ("orange@3", "wooden_ball@3", "tomato@2"):     # scaled-up held-out objects: lengths x s, mass x s^3
+    _base, _s = _name.split("@")[0], float(_name.split("@")[1])
+    _f = OBJECT_FEATURES[_base]
+    OBJECT_FEATURES[_name] = {**_f, **{k: _f[k] * _s for k in ("long_m", "short_m", "height_m")},
+                              "mass_kg": _f["mass_kg"] * _s ** 3}
 SHELF_REGION = ((8.975, 9.03), (0.40, 0.74))     # helpsim.tasks.shelf_pnp REGION_X, REGION_Y
 
 

@@ -6,6 +6,9 @@ everything is. Reading time: about 15 minutes.
 **Where we are.** The experiments are finished and checked. What is left is writing the report, having a teammate
 check the code by hand, and submitting by about Dec 8.
 
+**New (Dec 5): the π0.5 phase.** We're training a stronger π0.5 and testing when it should ask for help, using its own
+uncertainty signals. Teammates can take baselines: see **[`docs/HANDOFF.md`](docs/HANDOFF.md)**.
+
 ## 1. Start here
 
 Read in this order:

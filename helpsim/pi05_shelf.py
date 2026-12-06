@@ -124,7 +124,8 @@ class ShelfRollout:
         self.env = ShelfPnP(obj, render=render, render_every=10 ** 9, **faults)
         self.obj = obj
         self.exec_steps = exec_steps
-        self.prompt = f"put the {obj.replace('_', ' ')} on the shelf"
+        # the prompt names the object, never its size: a scaled-up "orange@3" is still "the orange"
+        self.prompt = f"put the {obj.partition('@')[0].replace('_', ' ')} on the shelf"
 
     # ------------------------------------------------------------ policy I/O
     def state(self) -> np.ndarray:
@@ -177,19 +178,27 @@ class ShelfRollout:
             env._tick("reset")
         env._hold(SETTLE_S, "reset")
 
-    def spread(self, policy, n: int) -> dict:
-        """pi0.5's uncertainty at this state: the spread of n sampled chunks from the same observation."""
+    def spread(self, policy, n: int) -> tuple[dict, np.ndarray | None]:
+        """pi0.5's uncertainty at this state: the spread of n sampled chunks from the same observation, and its backbone
+        features (helpsim/pi05_features.py) when the server provides them (None otherwise)."""
         o = self.obs()
-        c = np.stack([np.asarray(policy.infer(o)["actions"]) for _ in range(n)])
+        first = policy.infer({**o, "__features__": 1})
+        feats = first.get("features")
+        c = np.stack([np.asarray(first["actions"])] + [np.asarray(policy.infer(o)["actions"]) for _ in range(n - 1)])
         e = self.exec_steps
-        return {"n": n, "arm_std_exec": float(c[:, :e, :7].std(0).mean()), "arm_std_chunk": float(c[:, :, :7].std(0).mean()),
-                "grip_std_exec": float(c[:, :e, 7].std(0).mean()),
-                "arm_end_std": [round(float(x), 4) for x in c[:, e - 1, :7].std(0)]}
+        return ({"n": n, "arm_std_exec": float(c[:, :e, :7].std(0).mean()), "arm_std_chunk": float(c[:, :, :7].std(0).mean()),
+                 "grip_std_exec": float(c[:, :e, 7].std(0).mean()),
+                 "arm_end_std": [round(float(x), 4) for x in c[:, e - 1, :7].std(0)]},
+                None if feats is None else np.asarray(feats, np.float16))
 
     def decision(self, policy=None, n_samples: int = 0) -> dict:
+        """The decision point's state, and with ``n_samples`` pi0.5's spread (in the record) and features (under
+        ``_features``, popped by the caller into the frame archive)."""
         dp = {"state": self.env.decision_state()}
         if n_samples and policy is not None:
-            dp["spread"] = self.spread(policy, n_samples)
+            dp["spread"], feats = self.spread(policy, n_samples)
+            if feats is not None:
+                dp["_features"] = feats
         return dp
 
     # ------------------------------------------------------------ episodes and trees
@@ -202,6 +211,7 @@ class ShelfRollout:
         attempts, decisions = [], []
         for k in range(max_attempts):
             dp = self.decision(policy, n_samples)
+            dp.pop("_features", None)       # episodes keep only the spread
             choice = decide(k, [a["outcome"] for a in attempts], dp) if decide else "continue"
             if choice == "reset" and k == 0:
                 choice = "continue"     # the first attempt starts at home: a reset would change nothing
@@ -231,9 +241,12 @@ class ShelfRollout:
 
         def visit(path: str, outcome: str | None, info: dict) -> None:
             leaf = outcome in TERMINAL or len(path) >= max_attempts
-            nodes.append({"path": path, "depth": len(path), "outcome": outcome, **info,
-                          **self.decision(policy, 0 if leaf else n_samples)})
+            dp = self.decision(policy, 0 if leaf else n_samples)
+            feats = dp.pop("_features", None)
+            nodes.append({"path": path, "depth": len(path), "outcome": outcome, **info, **dp})
             frames[path] = self.env.decision_frames()
+            if feats is not None:
+                frames[path] = {**frames[path], "features": feats}
             if leaf:
                 return
             start = self.env.snapshot()

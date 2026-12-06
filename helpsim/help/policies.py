@@ -59,10 +59,15 @@ class ValueModel:
 class Embeddings:
     """Per-node frame embeddings (``scripts/embed_trees.py``): ``get(tree, path)`` -> (cameras * 768,)."""
 
-    def __init__(self, npz):
-        z = np.load(npz)
-        self.index = {k: i for i, k in enumerate(z["keys"].tolist())}
-        self.emb = z["emb"].reshape(len(self.index), -1).astype(np.float32)
+    def __init__(self, *npzs):
+        """One or more embedding files (e.g. the original trees' and the fresh trees'); tree keys never collide."""
+        keys, embs = [], []
+        for npz in npzs:
+            z = np.load(npz)
+            keys += z["keys"].tolist()
+            embs.append(z["emb"].reshape(len(z["keys"]), -1).astype(np.float32))
+        self.index = {k: i for i, k in enumerate(keys)}
+        self.emb = np.concatenate(embs)
 
     def has(self, tree: Tree) -> bool:
         return f"{tree.key}|" in self.index
@@ -130,6 +135,7 @@ class ImageValueModel:
                     best = (nll, n_pc, l2, models, p)
         _, self.n_pc, self.l2, self.models, p = best
         self.pca = pca_full
+        self.cal = cal
         self.platt = Platt().fit(p, yc)
         return self
 
@@ -141,18 +147,61 @@ class ImageValueModel:
         return self.cache[key]
 
 
+def attach_image_scores(V1: "ImageValueModel", train: list[Tree], others: list[Tree], folds: int = 5,
+                        key: str = "v1") -> None:
+    """Write V1's score at every node into ``state["spread"][key]``, so an ObservationModel built with
+    ``spread_key=key`` (A8) tags each failure as followed by a low or high image score. Training trees get
+    out-of-fold scores (V1 refit on the other folds with V1's selected PCA size and penalty), so the outcome table is
+    not counted on scores V1 has memorized; every other tree gets the scores of V1 itself."""
+    starts = sorted({(t.object, t.seed) for t in train})
+    order = np.random.default_rng(0).permutation(len(starts))
+    fold_of = {starts[i]: j % folds for j, i in enumerate(order)}
+    for f in range(folds):
+        fit = [t for t in train if fold_of[(t.object, t.seed)] != f]
+        held = [t for t in train if fold_of[(t.object, t.seed)] == f]
+        m = ImageValueModel(V1.emb, pc_grid=(V1.n_pc,), members=V1.members, hidden=V1.hidden, l2_grid=(V1.l2,))
+        m.fit(fit, V1.cal)
+        _score(m, held, key)
+    _score(V1, others, key)
+
+
+def _score(V, trees: list[Tree], key: str) -> None:
+    for t in trees:
+        for path, n in t.nodes.items():
+            if path and len(path) < MAX_ATTEMPTS:     # after the third attempt there is no decision left to score
+                n["state"].setdefault("spread", {})[key] = V(view(t, path))
+
+
 class ImageDifficultyHead:
-    """P(d | the start's frames): multinomial logistic regression on the PCA of the root embeddings."""
+    """P(d | the start's frames): multinomial logistic regression on the PCA of the root embeddings. With ``cal`` given
+    to ``fit``, the PCA size and penalty are chosen by calibration-split likelihood, as for V1 (A9's prior)."""
 
-    def __init__(self, emb: Embeddings, n_pc: int = 32, l2: float = 3.0):
-        self.emb, self.n_pc, self.l2 = emb, n_pc, l2
+    def __init__(self, emb: Embeddings, n_pc: int = 32, l2: float = 3.0, pc_grid: tuple = (8, 16, 32, 64, 128),
+                 l2_grid: tuple = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0)):
+        self.emb, self.n_pc, self.l2, self.pc_grid, self.l2_grid = emb, n_pc, l2, pc_grid, l2_grid
 
-    def fit(self, train: list[Tree]) -> "ImageDifficultyHead":
+    def fit(self, train: list[Tree], cal: list[Tree] | None = None) -> "ImageDifficultyHead":
         E = np.array([self.emb.get(t, "") for t in train])
-        self.pca = PCA(self.n_pc).fit(E)
         y = np.array([DIFFICULTIES.index(t.difficulty) for t in train])
-        self.lr = Logistic(self.l2).fit(self.pca(E), y, len(DIFFICULTIES))
         self.freq = np.bincount(y, minlength=len(DIFFICULTIES)) / len(y)
+        if cal is None:
+            self.pca = PCA(self.n_pc).fit(E)
+            self.lr = Logistic(self.l2).fit(self.pca(E), y, len(DIFFICULTIES))
+            return self
+        Ec = np.array([self.emb.get(t, "") for t in cal])
+        yc = np.array([DIFFICULTIES.index(t.difficulty) for t in cal])
+        full = PCA(max(self.pc_grid)).fit(E)
+        Z, Zc, best, self.nll = full(E), full(Ec), None, {}
+        for n_pc in self.pc_grid:
+            for l2 in self.l2_grid:
+                lr = Logistic(l2).fit(Z[:, :n_pc], y, len(DIFFICULTIES))
+                p = np.clip(lr.predict_proba(Zc[:, :n_pc])[np.arange(len(yc)), yc], 1e-9, 1)
+                self.nll[(n_pc, l2)] = nll = float(-np.log(p).mean())
+                if best is None or nll < best[0]:
+                    best = (nll, n_pc, l2, lr)
+        _, self.n_pc, self.l2, self.lr = best
+        self._full = full
+        self.pca = lambda X: self._full(X)[:, :self.n_pc]
         return self
 
     def __call__(self, tree: Tree) -> np.ndarray:
@@ -189,7 +238,7 @@ class ObservationModel:
     the drawer by its travel bin (``travel_bins``); ``coarse`` keeps only success / failure / terminal failure types."""
 
     def __init__(self, family_spec: dict, coarse: bool = False, alpha: float = 0.5, travel_bins: tuple | None = None,
-                 spread_key: str | None = None, prev: float | None = None):
+                 spread_key: str | None = None, prev: float | None = None, spread_bins: int = 2):
         self.spec, self.coarse, self.alpha, self.bins = family_spec, coarse, alpha, travel_bins
         # ``prev`` (A7): also condition on the previous attempt's symbol, P(o | d, k, a, o_prev), shrunk toward
         # P(o | d, k, a) with strength ``prev`` (pseudo-counts), so sparse histories back off to the pooled model.
@@ -204,10 +253,13 @@ class ObservationModel:
         self.terminal_fail = tf
         # ``spread_key``: each failure symbol also says whether pi0.5's spread at the next decision (node state
         # ``spread``, e.g. ``arm_std_exec``) is above the training median: low (_lo), high (_hi) or not recorded (_na).
-        self.spread_key, self.spread_thr = spread_key, None
+        # ``spread_bins=3`` (Ours-VLA): low / medium / high (_lo, _md, _hi) at the training terciles instead.
+        self.spread_key, self.spread_thr, self.n_bins = spread_key, None, spread_bins
+        names = ("lo", "hi") if spread_bins == 2 else ("lo", "md", "hi")
+        self.bin_names = names
         if spread_key:
             self.outcomes = tuple(o if o == "success" or o in tf else f"{o}_{s}" for o in self.outcomes
-                                  for s in (("",) if o == "success" or o in tf else ("lo", "hi", "na")))
+                                  for s in (("",) if o == "success" or o in tf else names + ("na",)))
 
     def obs(self, outcome: str, state: dict | None = None) -> str:
         if outcome == "success" or outcome in self.terminal_fail:
@@ -220,7 +272,12 @@ class ObservationModel:
             sym = outcome
         if self.spread_key:
             v = ((state or {}).get("spread") or {}).get(self.spread_key)
-            sym += "_na" if v is None or self.spread_thr is None else ("_hi" if v > self.spread_thr else "_lo")
+            if v is None or self.spread_thr is None:
+                sym += "_na"
+            elif self.n_bins == 2:
+                sym += "_hi" if v > self.spread_thr else "_lo"
+            else:
+                sym += "_" + self.bin_names[int(np.searchsorted(self.spread_thr, v))]
         return sym
 
     def fit(self, train: list[Tree]) -> "ObservationModel":
@@ -229,7 +286,10 @@ class ObservationModel:
         if self.spread_key:      # the median spread after a failed attempt, over the training nodes
             vals = [n["state"]["spread"][self.spread_key] for t in train for p, n in t.nodes.items()
                     if p and n["outcome"] != "success" and (n["state"].get("spread") or {}).get(self.spread_key) is not None]
-            self.spread_thr = float(np.median(vals)) if vals else None
+            if self.n_bins == 2:
+                self.spread_thr = float(np.median(vals)) if vals else None
+            else:
+                self.spread_thr = np.quantile(vals, [1 / 3, 2 / 3]) if vals else None
         n = np.full((len(DIFFICULTIES), MAX_ATTEMPTS, len(acts), len(self.outcomes)), self.alpha)
         # by previous symbol: index len(outcomes) is "no previous attempt" (k = 0)
         nh = np.zeros((len(DIFFICULTIES), MAX_ATTEMPTS, len(acts), len(self.outcomes) + 1, len(self.outcomes)))
@@ -288,7 +348,7 @@ class BeliefPlanner:
         return tuple(a for a in acts if self.allowed is None or a in self.allowed)
 
     def _step(self, o: str) -> tuple[float, bool]:
-        if o.endswith(("_lo", "_hi", "_na")):          # spread-refined symbols (ObservationModel spread_key)
+        if o.endswith(("_lo", "_md", "_hi", "_na")):          # spread-refined symbols (ObservationModel spread_key)
             o = o[:-3]
         if o == "fail" or o.startswith("travel"):     # a non-terminal failure symbol
             return -self.c.c_fail, False
@@ -350,8 +410,9 @@ class BeliefPlanner:
 class FittedQ:
     """B9: Q_k(x, a) for k = 2, 1, 0 by ridge regression on the train trees' transitions; ask is worth -c_help."""
 
-    def __init__(self, costs: Costs, l2: float = 1.0):
+    def __init__(self, costs: Costs, l2: float = 1.0, feat=None):
         self.c, self.l2 = costs, l2
+        self.feat = feat or features     # B9': helpsim.help.vla.vla_features
 
     def fit(self, train: list[Tree]) -> "FittedQ":
         self.W = {}
@@ -360,7 +421,7 @@ class FittedQ:
             for t, path, v in decision_points(train):
                 if len(path) != k:
                     continue
-                x = features(v)
+                x = self.feat(v)
                 for a in v["actions"]:
                     child = path + a
                     o = t.nodes[child]["outcome"]
@@ -384,7 +445,7 @@ class FittedQ:
         out = {"ask": -self.c.c_help}
         if v["k"] >= MAX_ATTEMPTS:
             return out
-        x = features(v)
+        x = self.feat(v)
         for a in v["actions"]:
             if (v["k"], a) in self.W:
                 mu, sd, w = self.W[(v["k"], a)]

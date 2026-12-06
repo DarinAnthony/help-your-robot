@@ -110,24 +110,33 @@ def _data_config_factory():
     return HelpDataConfig
 
 
-def train_config(task: str, repo_id: str, steps: int = 10_000, batch_size: int = 32, name: str | None = None):
-    """A pi0.5 LoRA fine-tune from pi05_base on one help! dataset (no EMA, as openpi's LoRA examples)."""
+def train_config(task: str, repo_id: str, steps: int = 10_000, batch_size: int = 32, name: str | None = None,
+                 full: bool = False, fsdp_devices: int = 1, ema_decay: float | None = None):
+    """A pi0.5 fine-tune from pi05_base on one help! dataset.
+
+    Default: LoRA, no EMA (as openpi's LoRA examples; what the Colab runs used). ``full=True``: every weight is trained
+    (needs H100/H200-class memory; shard with ``fsdp_devices``), optionally with EMA weights (``ema_decay``, e.g. 0.99).
+    """
     from openpi.models import pi0_config
     from openpi.training import config as C
     from openpi.training import optimizer as O
     from openpi.training import weight_loaders as W
 
     def model():
+        if full:
+            return pi0_config.Pi0Config(pi05=True, action_horizon=ACTION_HORIZON, discrete_state_input=False)
         return pi0_config.Pi0Config(pi05=True, action_horizon=ACTION_HORIZON, discrete_state_input=False,
                                     paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora")
 
+    extra = {} if full else {"freeze_filter": model().get_freeze_filter()}
     return C.TrainConfig(
-        name=name or f"help_{task}_pi05_lora",
+        name=name or f"help_{task}_pi05_{'full' if full else 'lora'}",
         model=model(),
         data=_data_config_factory()(repo_id=repo_id, task=task, base_config=C.DataConfig(prompt_from_task=True)),
         weight_loader=W.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
-        freeze_filter=model().get_freeze_filter(),
-        ema_decay=None,
+        ema_decay=ema_decay if full else None,
+        fsdp_devices=fsdp_devices,
+        **extra,
         # 500 warmup updates, fewer on short runs (optax needs decay_steps > warmup_steps).
         lr_schedule=O.CosineDecaySchedule(warmup_steps=min(500, steps // 10), peak_lr=5e-5,
                                           decay_steps=steps, decay_lr=5e-6),

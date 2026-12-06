@@ -32,14 +32,19 @@ def build(a):
 
     from helpsim import openpi_help
 
-    cfg = openpi_help.train_config(a.task, a.repo, steps=a.steps, batch_size=a.batch_size)
+    cfg = openpi_help.train_config(a.task, a.repo, steps=a.steps, batch_size=a.batch_size, full=a.full,
+                                   fsdp_devices=a.fsdp, ema_decay=a.ema)
     root = Path(a.root)
     cfg = dataclasses.replace(cfg, assets_base_dir=str(root / "assets"),
                               checkpoint_base_dir=str(Path(a.ckpt_root) if a.ckpt_root else root / "checkpoints"),
                               exp_name=a.exp, log_interval=a.log_interval, num_workers=a.num_workers,
                               resume=a.resume, overwrite=a.overwrite,
                               save_interval=min(a.save_interval, a.steps), keep_period=a.keep_period or None)
-    C._CONFIGS_DICT[cfg.name] = cfg
+    if hasattr(C, "_CONFIGS_DICT"):     # upstream openpi: a name -> config dict
+        C._CONFIGS_DICT[cfg.name] = cfg
+    else:                               # xemb-vla's vendored openpi (Iris venv): builders behind get_config(name)
+        orig = C.get_config
+        C.get_config = lambda name, _orig=orig, _cfg=cfg: _cfg if name == _cfg.name else _orig(name)
     return cfg
 
 
@@ -126,6 +131,11 @@ def main() -> None:
     p.add_argument("--max-episodes", type=int, default=None, help="check: at most this many validation episodes")
     p.add_argument("--val-repo", default=None, help="check: the held-out dataset (default <repo>_val)")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--full", action="store_true", help="full fine-tune instead of LoRA (config help_<task>_pi05_full)")
+    p.add_argument("--fsdp", type=int, default=1, help="shard the train state over this many devices")
+    p.add_argument("--features", action="store_true", help="serve: also return pi0.5's backbone features on request "
+                   "(helpsim/pi05_features.py)")
+    p.add_argument("--ema", type=float, default=None, help="--full only: EMA decay for the saved weights (e.g. 0.99)")
     a = p.parse_args()
     cfg = build(a)
     openpi_scripts = Path(__import__("openpi").__file__).resolve().parents[2] / "scripts"
@@ -147,7 +157,11 @@ def main() -> None:
 
         ckpt = checkpoint(cfg, a.step)
         policy = policy_config.create_trained_policy(cfg, ckpt)
-        print(f"serving {ckpt} on port {a.port}", flush=True)
+        if a.features:
+            from helpsim.pi05_features import FeaturePolicy
+
+            policy = FeaturePolicy(policy)
+        print(f"serving {ckpt} on port {a.port}" + (" (with features)" if a.features else ""), flush=True)
         websocket_policy_server.WebsocketPolicyServer(policy, host="0.0.0.0", port=a.port,
                                                       metadata={"task": a.task, "step": int(ckpt.name)}).serve_forever()
 

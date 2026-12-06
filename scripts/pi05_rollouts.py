@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.collect_shelf_pnp import MODES, SPLITS  # noqa: E402
 
 OBJECTS = [o for objs in SPLITS.values() for o in objs]
+SPLIT_OF = {o: split for split, objs in SPLITS.items() for o in objs}
 
 
 def _json_default(x):
@@ -122,7 +123,7 @@ def collect(a, trees: bool) -> None:
                 ok = rec["success"]
             n_ok += ok
             with open(log, "a") as f:
-                f.write(json.dumps({"seed": seed, "object": obj, "mode": a.mode, "faults": ro.env.faults,
+                f.write(json.dumps({"seed": seed, "object": obj, "split": SPLIT_OF[obj], "mode": a.mode, "faults": ro.env.faults,
                                     "server": meta, "wall_s": round(time.perf_counter() - t, 1), **rec},
                                    default=_json_default) + "\n")
             summary = ([n["outcome"] for n in rec["nodes"][1:]] if trees else
