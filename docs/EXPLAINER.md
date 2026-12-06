@@ -83,6 +83,13 @@ of three kinds, based on what actually happened when we tried everything:
 | **Recoverable** | The first try fails, but some later try works, often only the adjusted one. | 20% |
 | **Infeasible** | Nothing works within three tries. The best move is to ask right away. | 49% |
 
+![One easy, one recoverable and one infeasible start](../reports/help_eval/expert/difficulty_examples.png)
+
+*Three real starts from the training data, seen from the scene camera at the end of each try. Green border: the try
+succeeded; red: it failed, with the failure type underneath. The recoverable tomato is out of reach for the normal
+grasp but the adjusted approach gets it. The infeasible banana slips out of the gripper whatever the robot does. The
+robot can't tell these apart from the start frame alone; that is the hidden state.*
+
 So the robot is making decisions with incomplete information. In CS 238 terms this is a **POMDP** (a partially
 observable Markov decision process): the hidden state is the difficulty, the actions are attempt, adjust and ask, and
 the observations are how each try turned out.
@@ -106,16 +113,13 @@ failures we added faults on some runs: a slightly wrong object position, a wrong
 ### Every possible future, recorded
 
 For each start we didn't record just one episode. We played out **every** sequence of attempt and adjust up to three
-tries and saved the outcome and camera images at every point. We call this a **counterfactual tree** (the outcomes in
-this sketch are made up):
+tries and saved the outcome and camera images at every point. We call this a **counterfactual tree**:
 
-```
-start
-├── A (attempt) ── fail: unreachable
-│   ├── AA ── fail ── AAA / AAD ...
-│   └── AD ── success  (+10 − 0.5)
-└── D (adjust) ── success  (+10)
-```
+![One real counterfactual tree](../reports/help_eval/expert/tree_example.png)
+
+*The tree for the recoverable tomato above. Each circle is one try that was actually run in the simulator; the label is
+how it ended. The dark path is what "never ask" does. To score any other rule, follow its choices down the tree and add
+up the rewards.*
 
 Because every branch was played out, we can follow any decision rule through the tree and know exactly what reward it
 would have earned, with no simulator needed. Every method is scored on **488 test trees** it never learned from, and

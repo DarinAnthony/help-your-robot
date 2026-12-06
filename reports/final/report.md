@@ -119,6 +119,12 @@ its reward is computed exactly. There are 1,265 trees (start × fault condition)
 60/15/25 into train/calibration/test by start, so a start never appears in two splits; held-out objects are test only.
 The test set has 488 trees: 149 easy, 99 recoverable, 240 infeasible.
 
+![Example starts and tree](../help_eval/expert/difficulty_examples.png)
+
+*Figure 0a. One easy, one recoverable and one infeasible start from the training split (scene camera at the end of each
+try; green = success, red = failure). Figure 0b (`reports/help_eval/expert/tree_example.png`) draws the recoverable
+start's full tree. TODO (team): keep one of these as the paper's first figure if space allows.*
+
 **Drawer opening (second task).** A mobile manipulator pulls a drawer open, with up to three pulls per episode; faults
 include stuck, locked, hard and weak grip. These are logged runs (one path per episode), not full trees. 67 test
 episodes.
@@ -652,6 +658,7 @@ for m in nominal pose_error place_error weak_grip; do       # fresh trees, about
 done
 $PY scripts/fresh_eval.py --trees data/shelf_pnp/20261114_tree --fresh data/shelf_pnp/20261129_fresh_tree \
     --out reports/help_eval/expert_fresh
+$PY scripts/difficulty_figures.py --trees data/shelf_pnp/20261114_tree --out reports/help_eval/expert
 $PY scripts/plain_numbers.py --trees data/shelf_pnp/20261114_tree \
     --fresh data/shelf_pnp/20261129_fresh_tree --out reports/help_eval/plain_numbers.md
 # determinism check (see the script's docstring for the re-collection loop)
