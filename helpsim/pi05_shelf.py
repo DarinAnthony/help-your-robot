@@ -279,6 +279,19 @@ class ReplayPolicy:
 
 def connect(url: str):
     """openpi's websocket client for the policy server, e.g. ``wss://<name>.trycloudflare.com`` or ``ws://host:8000``."""
+    import websockets.sync.client as wsc
     from openpi_client import websocket_client_policy
 
+    # No keepalive pings: a server shared by several workers can take longer than the 20 s ping timeout to get to
+    # this client, and websockets then closes the connection (job 18919993). openpi_client looks connect up at call time.
+    if not getattr(wsc.connect, "_no_ping", False):
+        orig = wsc.connect
+
+        def connect_no_ping(*a, **k):
+            k.setdefault("ping_interval", None)
+            k.setdefault("ping_timeout", None)
+            return orig(*a, **k)
+
+        connect_no_ping._no_ping = True
+        wsc.connect = connect_no_ping
     return websocket_client_policy.WebsocketClientPolicy(url)
