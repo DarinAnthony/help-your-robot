@@ -449,6 +449,25 @@ draft and the A7 fix (Nov 28), the robustness checks (Nov 29), and write-ups (No
 - A7 was designed after looking at test data. It held up on new starts, but its lead over Ours varies across data
   splits.
 - The cost of asking is a fixed number. A real person's cost depends on context.
+- Training needs counterfactual trees: every start played out every possible way. That's cheap in simulation and
+  impossible on a real robot. The planner itself only needs the start and each try's outcome, so it can run anywhere,
+  but its numbers were learned for this shelf, arm and controller. A new object is fine; a new kitchen or robot would
+  need the model relearned.
+- The help policy is fixed after training: it doesn't get better with experience.
+
+<details><summary><b>What could come next</b></summary>
+
+- **Learn without trees.** Treat difficulty as a hidden variable and fit the model to ordinary episodes (one path each)
+  with the EM algorithm. That's what a real robot would need, and our trees let us test it: hide all but one path per
+  start and see how close it gets.
+- **Keep learning after deployment.** The outcome table is just counts, so the robot can update it after every episode
+  and improve with use in a new place. The catch: once it asks, it never finds out whether another try would have
+  worked, so it needs to explore occasionally. And every time a person finishes the task, that's a demonstration that
+  can improve the robot's grasping, so it should need to ask less over time.
+- **Transfer.** Use image or policy features instead of shelf coordinates, and measure how much data a new setting needs.
+- The full list (ten items) is in report §9.
+
+</details>
 
 ## Glossary
 

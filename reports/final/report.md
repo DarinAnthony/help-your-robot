@@ -495,6 +495,15 @@ test episodes, the results are too noisy to rank methods.
   spoon only.
 - Scoring is on recorded trees. This matches live execution in our simulator, which we found to be deterministic
   (§6.7), but a real robot would not be.
+- Training needs counterfactual trees. The planner itself runs on ordinary episodes (the start's features and each
+  try's outcome), but its difficulty labels, and therefore its prior and outcome table, come from playing every start
+  out every possible way. That is cheap in simulation and impossible on a real robot, where a start can't be replayed.
+- The fitted model is specific to this setup. The prior uses start and target positions on this shelf, and the outcome
+  table describes this arm with this controller. A new object in the same setup gets a sensible prior (the features are
+  physical, not object names), but a new shelf, kitchen or robot would need the model relearned. The method's structure
+  transfers; its numbers do not.
+- The help policy is fixed after training. It does not improve with experience, and it does not adapt if the low-level
+  policy gets better or worse.
 - Ours's observation model ignores the previous failure type when choosing the next action (§6.4). A7 fixes this.
   It was designed after looking at a test episode (§6.5), then confirmed on fresh starts (§6.7), but its advantage
   over Ours varies across data splits.
@@ -508,7 +517,7 @@ comes from the start-state prior and from choosing how to retry, not from lookah
 
 ### What's next
 
-Ordered from cheapest to most ambitious. The first three could be done with the data we already have.
+Ordered roughly from cheapest to most ambitious. Items 1–4 could be done with the data we already have.
 
 1. **Longer histories in the observation model.** A7 conditions on the previous outcome; conditioning on the previous
    action as well, with the same back-off to the simpler model when data is thin, is the natural next step. Check it on
@@ -519,16 +528,31 @@ Ordered from cheapest to most ambitious. The first three could be done with the 
    policies such as π0.5.
 3. **Guarantees on the ask decision.** Combine the belief with conformal calibration (Angelopoulos & Bates, 2021; Ren et
    al., 2023) so that, for example, the rate of "asked although the robot would have succeeded" is bounded.
-4. **An INSPECT action.** Let the robot pay a small cost to gather information before acting (a closer look, a light
+4. **Learning without counterfactual trees.** Treat difficulty as a hidden variable and fit the prior and outcome
+   table to ordinary logged episodes, one path each, with expectation-maximization (Dempster et al., 1977). This removes
+   the need to replay starts and is what a real robot would require. Our trees make it testable: hide all but one path
+   per start, fit with EM, and compare with the model fitted on full labels.
+5. **Transfer to new settings.** Replace the shelf-specific position features with image or policy features that carry
+   across scenes (item 2), and measure how much data a new shelf, kitchen or robot needs before the planner beats the
+   simple rules again.
+6. **A help policy that keeps learning.** The outcome table is a set of counts, so it can be updated after every
+   episode (a Dirichlet posterior), and the prior refit periodically; in a new place the robot would start from the
+   training model and improve with use. Two complications. First, censoring: once the robot asks, it never learns
+   whether another try would have worked, so a policy that asks too early stops learning about exactly those starts.
+   Occasional exploration fixes this, for example Thompson sampling over the model's uncertainty (Russo et al., 2017),
+   or asking the helper to say what was wrong. Second, the target moves: each time a person finishes the task, that is
+   a demonstration that can improve the low-level policy (Hoque et al., 2021; H. Liu et al., 2022), which changes the
+   outcome table. A robot that learns from help should need to ask less over time, and its help policy has to keep up.
+7. **An INSPECT action.** Let the robot pay a small cost to gather information before acting (a closer look, a light
    touch). This is where full POMDP planning should beat QMDP, which undervalues pure information gathering (Rosenthal
    & Veloso, 2011); in our current problem every action either acts or ends the episode, so QMDP loses nothing.
-5. **A realistic cost of asking.** Our help cost is a constant. In practice it depends on whether a person is nearby,
+8. **A realistic cost of asking.** Our help cost is a constant. In practice it depends on whether a person is nearby,
    how busy they are and how often the robot has already asked (Rosenthal & Veloso, 2011; Hoque et al., 2022; Banerjee
    et al., 2026). Making it part of the state is a small change to the POMDP.
-6. **Richer help than "a person finishes the task".** A person could instead give a hint (which approach to try) or a
+9. **Richer help than "a person finishes the task".** A person could instead give a hint (which approach to try) or a
    diagnosis, as in work on asking what to request (Nguyen et al., 2021) and on corrective dialogue (Pathak & Krishna,
    2026). This makes the ask action an information-gathering action rather than an episode-ending one.
-7. **Learned policies and real robots.** Collect enough π0.5 trees to rank the methods (the shelf policy needs to succeed
+10. **Learned policies and real robots.** Collect enough π0.5 trees to rank the methods (the shelf policy needs to succeed
    more often first), run the top methods closed-loop, and move to a real robot, where outcomes are not repeatable and
    the counterfactual trees can only be approximated.
 
@@ -544,6 +568,7 @@ Ordered by first author. Years are the arXiv year; a venue is given where we are
 - Black, K., et al. (2024). *π0: A Vision-Language-Action Flow Model for General Robot Control*. arXiv:2410.24164.
 - Chen, M., et al. (2018). *Trust-Aware Decision Making for Human-Robot Collaboration: Model Learning and Planning*. arXiv:1801.04099.
 - Chung, J. J., Milliken, L., Hollinger, G. A. and Tumer, K. (2017). *When to Ask for Help: Introspection in Multi-Robot Teams*. workshop paper. https://jenjenchung.github.io/anthropomorphic/Papers/Chung2017ask.pdf
+- Dempster, A. P., Laird, N. M. and Rubin, D. B. (1977). *Maximum Likelihood from Incomplete Data via the EM Algorithm*. Journal of the Royal Statistical Society B 39.
 - Du, Y., et al. (2023). *Vision-Language Models as Success Detectors*. arXiv:2303.07280.
 - Duan, J., et al. (2024). *AHA: A Vision-Language-Model for Detecting and Reasoning Over Failures in Robotic Manipulation*. ICLR 2025. arXiv:2410.00371.
 - Efron, B. and Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. Chapman & Hall.
@@ -589,6 +614,7 @@ Ordered by first author. Years are the arXiv year; a venue is given where we are
 - Ren, A. Z., et al. (2023). *Robots That Ask For Help: Uncertainty Alignment for Large Language Model Planners*. CoRL 2023. arXiv:2307.01928.
 - Rosenthal, S. and Veloso, M. (2011). *Modeling Humans as Observation Providers using POMDPs*. RO-MAN 2011. http://www.rosenthalphd.com/papers/Rosenthal_ROMAN11.pdf
 - Römer, R., et al. (2025). *Failure Prediction at Runtime for Generative Robot Policies*. NeurIPS 2025. arXiv:2510.09459.
+- Russo, D., et al. (2017). *A Tutorial on Thompson Sampling*. arXiv:1707.02038.
 - Shangguan, Z., et al. (2026). *Introspective Features for Failure Prediction in Vision-Language-Action Models*. arXiv:2612.06308.
 - Singh, S., et al. (2026). *SeeQ: Training Generalist Value Functions for Long-Horizon Robotic Manipulation*. arXiv:2609.22085.
 - Trinh, T., et al. (2026). *HiL-Bench (Human-in-Loop Benchmark): Do Agents Know When to Ask for Help?*. arXiv:2604.09408.
