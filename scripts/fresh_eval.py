@@ -67,6 +67,7 @@ def main() -> None:
     p.add_argument("--fresh", type=Path, required=True, help="the fresh trees (score only)")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--quick", action="store_true", help="only the default costs")
+    p.add_argument("--no-scaled", action="store_true", help="drop the scaled-up objects (orange@3, ...) from the fresh trees")
     a = p.parse_args()
     spec = FAMILIES["expert"]
     old = load_trees(a.trees, "expert")
@@ -74,6 +75,8 @@ def main() -> None:
     train = [t for t in old if t.fold == "train"]
     cal = [t for t in old if t.fold == "cal"]
     fresh = load_trees(a.fresh, "expert")
+    if a.no_scaled:
+        fresh = [t for t in fresh if "@" not in t.object]
     seen = {(t.object, t.seed) for t in old}
     overlap = sum((t.object, t.seed) in seen for t in fresh)
     if overlap:

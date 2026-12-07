@@ -28,6 +28,7 @@ attempts per start for 3 attempts.
 
 from __future__ import annotations
 
+import os
 import time
 
 import numpy as np
@@ -42,6 +43,15 @@ LIFT_M, GRASP_WINDOW_S = 0.03, 2.0
 CLEAR_M, CLEAR_WAIT_S = 0.10, 3.0  # a placement is judged once the gripper is 10 cm away (or 3 s after letting go)
 CLOSING, HOLDING, OPEN = 0.5, 0.9, 0.5   # gripper command thresholds (fraction of 255)
 TERMINAL = ("success", "off_shelf")
+# The gripper latch: pi0.5's state has the jaws' position, not its last command, so right after a close the next
+# chunk sees open jaws and often falls back to open (as on the drawer, helpsim/pi05_drawer.py); executed as given, the
+# grip might be lost before the lift (run full1: 63 of 270 first attempts on the nine objects it ever picks up closed on
+# the object and never lifted it). So for GRIP_HOLD_STEPS steps after a close, open commands are ignored; after that an
+# open is executed at once. (The drawer's latch, held until 8 opens in a row, delays the release here and drags 2 of 6
+# replayed expert successes off the shelf.) It did not help: with HELP_PI05_GRIP_HOLD=15 (run full1_latch, 420 trees)
+# first-attempt success on those objects fell from 41 to 34 of 270 and grasp losses rose to 78, so it is off by default
+# (0), as in run full1, which every reported pi0.5 number uses.
+GRIP_HOLD_STEPS = int(os.environ.get("HELP_PI05_GRIP_HOLD", "0"))   # 15 = 1 s; off by default
 
 
 class AttemptMonitor:
@@ -142,7 +152,20 @@ class ShelfRollout:
     def apply(self, action: np.ndarray) -> None:
         d, env = self.env.data, self.env
         d.ctrl[env.arm_act] = action[:7]
-        d.ctrl[env.grip_act] = float(np.clip(action[7] * 255.0, 0.0, 255.0))
+        d.ctrl[env.grip_act] = self.gripper(float(action[7]))
+
+    def gripper(self, g: float) -> float:
+        """pi0.5's gripper output (fraction of 255) -> the command, through the latch (GRIP_HOLD_STEPS above)."""
+        raw = float(np.clip(g * 255.0, 0.0, 255.0))
+        if GRIP_HOLD_STEPS <= 0:
+            return raw
+        if not self.grip_closed:
+            self.grip_closed, self.close_age = g >= CLOSING, 0
+        else:
+            self.close_age += 1
+            if g < CLOSING and self.close_age >= GRIP_HOLD_STEPS:
+                self.grip_closed = False
+        return 255.0 if self.grip_closed and self.close_age < GRIP_HOLD_STEPS else raw
 
     def infer(self, policy) -> np.ndarray:
         return np.asarray(policy.infer(self.obs(getattr(policy, "needs_images", True)))["actions"])
@@ -152,6 +175,8 @@ class ShelfRollout:
         env = self.env
         mon = AttemptMonitor(env, self.z_rest)
         t0, tick0, calls, infer_s = time.perf_counter(), len(env.rec.rows["t"]), 0, 0.0
+        # the latch starts from the current command (attempts in a tree start from restored snapshots)
+        self.grip_closed, self.close_age = float(env.data.ctrl[env.grip_act]) / 255.0 >= CLOSING, GRIP_HOLD_STEPS
         while True:
             t = time.perf_counter()
             chunk = self.infer(policy)

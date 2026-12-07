@@ -2,7 +2,8 @@
 # pi0.5 full fine-tune on the shelf demos, sharded over every GPU in the job (FSDP). Submit e.g.
 #   sbatch help_train.sbatch                      # 4x H200 (default)
 #   sbatch --gres=gpu:h200:2 help_train.sbatch
-# Env overrides: EXP (run name), STEPS, BATCH, EMA. Checkpoints go to node-local disk; each finished one is copied to
+# Env overrides: EXP (run name), STEPS, BATCH, EMA, INIT (a finished run to continue: a new EXP starts from INIT's newest
+# checkpoint, train state included, with the LR schedule stretched to the new STEPS). Checkpoints go to node-local disk; each finished one is copied to
 # $HELP/checkpoints once (newest 2 kept), again before the wall-clock kill, and at the end. A resubmitted run with the
 # same EXP resumes from the newest copy.
 #SBATCH --job-name=help_train
@@ -16,7 +17,7 @@
 #SBATCH --output=/iris/u/ddjapri/help_robot/slurm/%x_%j.out
 set -euo pipefail
 source /iris/u/ddjapri/help_robot/repo/scripts/cluster/env.sh
-EXP=${EXP:-full1}; STEPS=${STEPS:-8000}; BATCH=${BATCH:-128}; EMA=${EMA:-0.99}; SAVE=${SAVE:-2000}
+EXP=${EXP:-full1}; STEPS=${STEPS:-8000}; BATCH=${BATCH:-128}; EMA=${EMA:-0.99}; SAVE=${SAVE:-2000}; INIT=${INIT:-}
 NGPU=$(nvidia-smi -L | wc -l)
 CFG=help_shelf_pi05_full
 echo "node $(hostname)  job $SLURM_JOB_ID  gpus $NGPU  exp $EXP  steps $STEPS  batch $BATCH  $(date)"
@@ -28,7 +29,11 @@ CKD=$LOCAL/ckpt/$CFG/$EXP
 mkdir -p "$(dirname "$CKD")" "$DEST"     # openpi creates $CKD itself, and refuses an existing one unless resuming
 RESUME=""
 LAST=$(ls "$DEST" | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
-if [ -n "$LAST" ]; then mkdir -p "$CKD"; rsync -a "$DEST/$LAST" "$CKD/"; RESUME=--resume; echo "resuming from step $LAST"; fi
+if [ -n "$LAST" ]; then mkdir -p "$CKD"; rsync -a "$DEST/$LAST" "$CKD/"; RESUME=--resume; echo "resuming from step $LAST"
+elif [ -n "$INIT" ]; then
+    SRC=$HELP/checkpoints/$CFG/$INIT; LAST=$(ls "$SRC" | grep -E '^[0-9]+$' | sort -n | tail -1)
+    mkdir -p "$CKD"; rsync -a "$SRC/$LAST" "$CKD/"; RESUME=--resume; echo "continuing $INIT from step $LAST"
+fi
 cd "$REPO"
 $PY scripts/openpi_run.py train shelf --full --fsdp "$NGPU" --ema "$EMA" --repo help/shelf_pi05 --root "$HELP" \
     --ckpt-root "$LOCAL/ckpt" --exp "$EXP" --steps "$STEPS" --batch-size "$BATCH" --log-interval 50 \

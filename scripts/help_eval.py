@@ -471,7 +471,8 @@ def summary_md(res: dict, family: str, figs: list[str]) -> str:
           "| c_help | c_fail | Ours | B6 | Ours − B6 (95% CI) | best other | Ours − best other (95% CI) |", "|---|---|---|---|---|---|---|"]
     for key, cc in res["costs"].items():
         m = cc["methods"]
-        others = {n: s for n, s in m.items() if not n.startswith(("O", "A", "Ours"))}
+        # (methods with a paired Ours − method difference; the pi0.5-signal baselines have their own section)
+        others = {n: s for n, s in m.items() if not n.startswith(("O", "A", "Ours")) and n in cc["ours_minus"]}
         best = max(others, key=lambda n: others[n]["reward"])
         d6, db = cc["ours_minus"]["B6 Vk threshold"]["all"], cc["ours_minus"][best]["all"]
         L.append(f"| {cc['c_help']} | {cc['c_fail']} | {m['Ours belief POMDP']['reward']:.2f} | {m['B6 Vk threshold']['reward']:.2f} | "

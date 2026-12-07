@@ -1,8 +1,8 @@
 # When Should a Robot Ask for Help?
 
-**CS 238 final project, draft 3 (2026-12-05).** TODO: authors; course format and page limit (unknown, check the
-course page). Every number below comes from `reports/help_eval/*/summary.md` or `reports/help_eval/expert_splits.md`,
-which the scripts in the appendix regenerate; the expert results were re-run on 2026-11-28 and reproduced exactly.
+**CS 238 final project, draft 4 (2026-12-06), by Darin Djapri, Hangoo Kang and Junik Bae.** The paper version is `reports/final/paper/main.tex`. Every number
+below comes from `reports/help_eval/*/summary.md` or `reports/help_eval/expert_splits.md`, which the scripts in the
+appendix regenerate; the expert results were re-run on 2026-11-28 and reproduced exactly.
 
 ## Abstract
 
@@ -15,20 +15,38 @@ simulation, a belief-state planner whose difficulty prior comes from the start i
 against 0.76 for thresholding an image-based success predictor (the main baseline; +0.41, 95% CI [0.11, 0.73]), 0.60
 for never asking and 0.59 for asking after two failures. Over a grid of help and failure costs it wins whenever failed
 attempts are cheap, ties at moderate failure costs, and trails when failures are expensive, because the baseline
-re-reads the image before every attempt while the planner uses it only at the start. TODO: the fresh-start and
-data-split confirmations of the vision-only result. With privileged object features the same planner earns 1.37; its
-gain over a feature-based success predictor (+0.37 [0.00, 0.75]) holds on five data splits and on 880 fresh starts,
-and ablations show it comes from the start-state prior and from choosing *how* to retry, not from planning ahead.
+re-reads the image before every attempt while the planner uses it only at the start. The vision-only gain is
+positive on all five data splits we tried (significant on three) and holds on 880 fresh starts collected afterwards
+(+0.47 [0.22, 0.72]), where the planner is ahead at every one of the 15 cost settings. On three held-out objects too
+big to grasp, which no method has seen, the image-based planner tries once and then asks on every start of the
+tripled orange (1.6 failed attempts per episode over the three objects), while the same planner given object size and
+mass never asks before its third failure. With privileged object
+features the same planner earns 1.37; its gain over a feature-based success predictor (+0.37 [0.00, 0.75]) holds on
+five data splits and on the fresh starts, and ablations show it comes from the start-state prior and from choosing
+*how* to retry, not from planning ahead.
 
-TODO (when §7.5 has numbers): one or two sentences on the π0.5 extension, in which the planner's observations come
-from the learned policy's own uncertainty (the spread of its sampled action chunks and a probe on its internal
-activations), compared with thresholding a success predictor built from the same signals.
+We also ran the comparison on a fully fine-tuned π0.5 vision-language-action policy, with the planner's observations
+taken from the policy's own uncertainty (the spread of its sampled action chunks and a probe on its internal
+activations). How it compares depends on how often the policy's retries work. Executing 8 steps of each action chunk, the
+policy succeeds on only 12% of first attempts and almost never recovers, so asking early is close to optimal and
+thresholding a success predictor on the same signals does slightly better than the planner (−0.28 [−0.52, −0.01]).
+Executing 16 steps (§7.6), retries work more often; the planner is then level with that threshold at the default costs
+(+0.10 [−0.19, +0.40]) and ahead at 14 of 15 costs, significantly at 7, all with a failure cost of 1 or more. A help
+policy can only be as good as the chances the robot has.
 
 ## 1. Introduction
 
-TODO (team): motivation in two paragraphs. A home robot will fail often; a person nearby can fix most failures
-quickly; asking too often makes the robot useless, asking too rarely wastes time and can damage things. The decision
-depends on something the robot cannot see directly: whether another try is likely to work.
+A robot that works in a home will fail often: an object sits a little out of reach, a grasp closes on air, a heavy
+item slips. A person nearby can fix most of these failures in seconds. But a robot that asks at every difficulty is
+useless, and one that never asks wastes time, repeats the same failure and can knock things over. The useful behavior
+is in between: keep trying while another try is likely to work, change approach when the evidence says the first one
+will not, and ask once the task looks out of reach.
+
+That decision depends on something the robot cannot see directly: how hard this particular task really is. A failed
+grasp on a reachable object and a failed grasp on an object too big for the gripper look alike in the outcome, but
+call for opposite responses. We treat the task's difficulty as a hidden state, infer it from the start images and
+from how each attempt fails, and plan over it. We compare this belief-state planner with the approach common in the
+literature, a learned predictor of success with a threshold below which the robot asks.
 
 Contributions:
 
@@ -41,7 +59,7 @@ Contributions:
    sees only images (§6.0) and with privileged object features (§6.1–6.9).
 4. An extension to a learned vision-language-action policy (π0.5), in which the belief is updated from the policy's
    own uncertainty signals, and a comparison with the threshold rules used in prior VLA failure-detection work
-   (§5.1, §7.5). TODO: keep or drop depending on the §7.5 results.
+   (§5.1, §7.5). With a weak base policy the planner has nothing to gain from trying again, and the thresholds win.
 
 ## 2. Related work
 
@@ -147,7 +165,7 @@ training, and the policies are not told their size (π0.5's instruction still sa
 sharpest test: it looks like the held-out orange, only bigger, so it separates judging size from recognizing the object.
 Trees use the main set's settings (115 per object), and their start poses and targets are those of the tomato, egg and
 drumstick starts (the same seeds), so each big object appears exactly where a familiar object stood: only the object
-changes. None of the nominal starts succeeds. TODO: results (§6.0).
+changes. None of the nominal starts succeeds. Results are in §6.0.
 
 **Drawer opening (second task).** A mobile manipulator pulls a drawer open, with up to three pulls per episode; faults
 include stuck, locked, hard and weak grip. These are logged runs (one path per episode), not full trees. 67 test
@@ -157,9 +175,11 @@ episodes.
 7,000 steps; drawer: 5,000 steps). The drawer policy opens the drawer in 8 of 9 nominal checks; the shelf policy
 succeeds in only 5 of 30 episodes. We use these runs to show that the help pipeline works on a learned policy (§7.4),
 not to rank methods. The shelf policy was undertrained (about 1.2 passes over the data with LoRA), so for §7.5 we
-fully fine-tune π0.5 on the same 1,033 shelf demonstrations on H100 GPUs (20,000 steps at batch 128, about 14
-passes, with an exponential moving average of the weights) and collect new π0.5 trees from it. TODO: the new policy's
-success rate.
+fully fine-tuned π0.5 on the same 1,033 shelf demonstrations on four H100 GPUs (8,000 steps at batch 128, with an
+exponential moving average of the weights, decay 0.99; final training loss 0.0018) and collected 420 new π0.5 trees
+from it (§7.5). It is still weak in closed loop: its first attempt succeeds on 41 of 330 starts of normal-size objects
+(12%), from 23% to 30% on the tomato, egg and wooden ball down to 3% on the banana, and never on the tape or the
+metal spoon.
 
 ## 5. Methods
 
@@ -298,12 +318,47 @@ little information. §5.1's π0.5 version uses richer, policy-level signals for 
 
 **How this result was reached, for transparency.** The image prior with fixed settings (A5) was evaluated first. Ours-
 vision differs only in choosing the prior's PCA size and penalty on the calibration split, a change made after seeing
-A5 lose to B6′ at high failure costs on the test set. It is therefore confirmed on data that played no part: TODO the
-880 fresh starts (re-collected with frames; `scripts/fresh_eval.py`, "Vision only") and the four other data splits
-(`reports/help_eval/expert_split*/summary.md`).
+A5 lose to B6′ at high failure costs on the test set. We therefore confirmed it on data that played no part in it.
 
-**Objects too big to grasp.** TODO: how often each method asks immediately on the three scaled-up held-out objects,
-and its reward there (the ideal is to ask at once: −3 per episode).
+| Test set | n | Ours-vision | B6′ | Ours-vision − B6′ (95% CI) | Cost settings ahead / behind (significant) |
+|---|---|---|---|---|---|
+| Split 0 (main) | 488 | 1.17 | 0.76 | +0.41 [+0.11, +0.73] | 5 / 1 |
+| Split 1 | 473 | 1.25 | 0.75 | +0.49 [+0.09, +0.89] | 9 / 0 |
+| Split 2 | 473 | 0.97 | 0.94 | +0.03 [−0.31, +0.37] | 3 / 0 |
+| Split 3 | 479 | 0.98 | 0.54 | +0.44 [+0.09, +0.79] | 5 / 0 |
+| Split 4 | 500 | 0.85 | 0.54 | +0.31 [−0.03, +0.66] | 0 / 5 |
+| **Fresh starts** | **880** | **1.00** | **0.53** | **+0.47 [+0.22, +0.72]** | **9 / 0** |
+
+- **Other splits** (`reports/help_eval/expert_split*/summary.md`): Ours-vision is ahead of B6′ at the default costs on
+  all five splits, significantly on three. Over the 75 split × cost settings it is significantly ahead in 22 and
+  significantly behind in 6, all six with the highest failure cost (c_fail = 2; five on split 4).
+- **Fresh starts** (`reports/help_eval/expert_fresh_frames/summary.md`): the 880 trees of §6.7 were re-collected with
+  camera frames (same seeds, identical outcomes) and scored with every model fit and tuned on the original trees only.
+  Ours-vision beats B6′ by +0.47 [+0.22, +0.72] at the default costs and is ahead at all 15 cost settings (by +0.03 to
+  +0.78; significantly in 9, never significantly behind). It is level with the privileged planner that sees the object
+  features (+0.17 [−0.05, +0.38]) and beats never asking (+0.93 [+0.66, +1.20]). Its one bad group is the metal spoon
+  (−0.82 [−0.89, −0.74] against B6′).
+
+So the trade-off at high failure costs seen on the main split is real on some splits but not on unseen starts; at low
+and moderate failure costs the gain is consistent.
+
+**Objects too big to grasp** (`reports/help_eval/expert_big/summary.md`; 115 starts each, all infeasible, scored with
+the models of the main split). The best possible policy asks at once (−3 per episode). No method does: at the default
+costs a first attempt costs only 0.5, so every method tries at least once. What separates them is how quickly they give
+up.
+
+| Method | Reward | Failed attempts per episode: 3× orange / 2× tomato / 3× wooden ball |
+|---|---|---|
+| Ours-vision | −3.78 | 1.00 / 2.22 / 1.47 |
+| B6′ (image success predictor) | −3.93 | 1.57 / 2.17 / 1.83 |
+| B6 (object features) | −4.42 | 2.97 / 2.59 / 2.97 |
+| Ours (object features) | −4.51 | 3.00 / 3.00 / 3.00 |
+| B1 never ask | −4.50 | 3.00 / 3.00 / 3.00 |
+
+Ours-vision − B6′ = +0.14 [+0.10, +0.19]; Ours-vision − Ours with object features = +0.73 [+0.69, +0.78]. On the 3×
+orange, Ours-vision asks after exactly one failure on all 115 starts. The methods given the object's size and mass do
+not recognize these objects as hopeless, even though their size is far outside the training range. The 2× tomato is
+the hardest case for both image methods.
 
 ### 6.1 With privileged object features: shelf, scripted expert, default costs
 
@@ -348,8 +403,8 @@ RL does not beat the belief planner.
 
 ![Figure 1](../help_eval/expert/success_vs_help.png)
 
-*Figure 1. Success rate against help rate as the help cost varies. TODO: one-sentence takeaway once the team has
-looked at it.*
+*Figure 1. Success rate against help rate as the help cost varies (privileged features, c_fail = 0.5). At every help
+cost, Ours both asks less and succeeds more often than the other methods: it lies above and to the left of them.*
 
 ![Figure 2](../help_eval/expert/ours_minus_b6_heatmap.png)
 
@@ -605,43 +660,98 @@ and fitted Q gives −2.19. With this few successes, neither the prior nor the o
 The pipeline runs end to end on a learned VLA policy: collect trees, fit the predictors, score every method. With 21–29
 test episodes, the results are too noisy to rank methods.
 
-### 7.5 π0.5 with its own uncertainty signals (in progress)
+### 7.5 π0.5 with its own uncertainty signals
 
-*TODO (team): fill in when the new π0.5 trees are scored. Until then this section states the protocol.*
+**Data** (`data/shelf_pnp/pi05_trees/full1`, `reports/help_eval/pi05_full1/summary.md`). 420 trees from the fully
+fine-tuned π0.5 (§4): 30 nominal starts for each of the nine training objects, the orange, the metal spoon and the
+three objects too big to grasp, collected on the Iris cluster (one policy server and 6 simulator workers per GPU).
+The actions are *continue* (π0.5 goes on from where it is) and *reset* (open the gripper, back out, return the arm
+home, then π0.5 again); both are played out at every decision point. At every decision point we log the camera frames,
+the chunk spread over N = 5 sampled chunks, and the pooled backbone activations (2,048 numbers). Because π0.5 samples
+its actions, each branch is one draw, not a fixed outcome. Train/calibration/test split by start as in §4, held-out
+objects in test only: 162 / 36 / 222 trees. The test set has 15 easy, 8 recoverable and 199 infeasible starts.
 
-**Data.** Trees from the fully fine-tuned π0.5 (§4) on shelf starts of the training objects, the orange, the
-metal spoon and the three objects too big to grasp, under the same train/calibration/test split by start (held-out
-objects in test only). At every decision point we log the camera frames,
-the chunk spread over N sampled chunks, and the pooled backbone activations. Because π0.5 samples its actions, each
-branch of a π0.5 tree is one draw, not a fixed outcome.
+**The signals carry information, but there is little success to find.** Only 4% of test decision points lead to a
+success if the robot keeps going. The calibrated predictors rank them reasonably: AUROC 0.71 for P(success | spread),
+0.69 for the probe and 0.69 for both together (824 decision points). The image predictor V1 reaches 0.73 before the
+first attempt on the training objects.
 
-**Protocol.** Same costs, tuning and paired bootstrap CIs as §6. Predictor quality (AUROC, reliability) is reported
-separately from the help decisions.
+**Help decisions at the default costs** (c_help = 3, c_fail = 0.5):
 
 | Method | Signal | Decision rule | Reward (95% CI) | Success | Help |
 |---|---|---|---|---|---|
-| B1 / B2 / B3 | none | fixed rule | TODO | | |
-| B6′ | camera images (V1) | threshold | TODO | | |
-| Ours-vision (A9) | images + failure history | belief update + planning | TODO | | |
-| B10 / B11 | spread | threshold (learned / raw) | TODO | | |
-| B12 | spread | conformal threshold | TODO | | |
-| B13 | probe | threshold | TODO | | |
-| B14 | spread + probe | threshold | TODO | | |
-| B9 / B9′ | state (+ VLA features) | offline RL | TODO | | |
-| **Ours-VLA** | spread + probe + failure history | belief update + planning | TODO | | |
-| O1 / O2 | oracles | | TODO | | |
+| O2 clairvoyant | oracle | | −1.68 | | |
+| O1 difficulty oracle | oracle | belief planner | −1.76 [−2.25, −1.24] | 0.10 | 0.90 |
+| **B14** | spread + probe | threshold | **−2.75 [−3.16, −2.30]** | 0.06 | 0.94 |
+| B9 | state | offline RL | −2.76 [−3.25, −2.24] | 0.08 | 0.92 |
+| B13 | probe | threshold | −2.85 [−3.34, −2.30] | 0.09 | 0.91 |
+| B6′ | camera images (V1) | threshold | −2.91 [−3.35, −2.43] | 0.07 | 0.93 |
+| B10 | spread | learned threshold | −2.94 [−3.45, −2.38] | 0.09 | 0.91 |
+| B9′ | state + VLA signals | offline RL | −2.96 [−3.41, −2.47] | 0.07 | 0.93 |
+| B2 always ask | none | fixed rule | −3.00 | 0.00 | 1.00 |
+| B12 (ε = 0.1, 0.2) | spread | conformal threshold | −3.00 | 0.00 | 1.00 |
+| B3 ask after two failures | none | fixed rule | −3.02 [−3.52, −2.47] | 0.08 | 0.92 |
+| Ours-vision (A9) | images + failure history | belief update + planning | −3.03 [−3.50, −2.52] | 0.07 | 0.93 |
+| **Ours-VLA** | spread + probe + failure history | belief update + planning | **−3.03 [−3.49, −2.54]** | 0.07 | 0.93 |
+| B11 | spread | raw threshold | −3.13 [−3.67, −2.55] | 0.09 | 0.91 |
+| B1 never ask | none | fixed rule | −3.25 [−3.79, −2.63] | 0.10 | 0.90 |
 
-**Fallback.** If the new trees are not ready in time, this section reports B10–B12 and the spread version of
-Ours-VLA on the existing shelf and drawer π0.5 trees, which already record spread (N = 5), and states that the shelf
-policy was undertrained.
+Paired differences: Ours-VLA − B14 = −0.28 [−0.52, −0.01], and Ours-VLA is behind B14 at all 15 cost settings
+(significantly in 13). Ours-VLA − never ask = +0.21 [−0.14, +0.51]; Ours-vision − B6′ = −0.12 [−0.34, +0.12]. The
+conformal rule B12 cannot reach a failure rate of 10% or 20% among the attempts it allows, so it always asks.
+
+**Why the thresholds win here.** With this policy, trying again almost never pays. Its first attempt succeeds on 12%
+of the normal-size starts, and continuing after a failed first attempt adds only two successes in 330 starts; a reset
+helps more (65 of the 330 starts have some successful path), but it is the right choice on too few starts to learn
+when. So the best a help policy can do is try once where the start looks promising and then ask, which is what a
+well-tuned threshold does: B14 asks on its own in 92% of test episodes, after 0.84 failed attempts on average. The
+belief planner, whose observation model is counted from only 162 training trees with a handful of successes, keeps
+trying more often (65% voluntary asks, 1.55 failed attempts per episode) and pays for it. Among the 222 test starts,
+only 23 are not infeasible; on a test set like this, every method's reward is set mostly by how fast it gives up.
+
+**Not the gripper command.** On the nine objects it ever picks up (all normal-size objects but the tape and the metal
+spoon), 41 of 270 first attempts succeed; 71 carry the object and place it off target, 75 time out without grasping,
+63 close on the object but lose it before lifting it, 17 slip and 3 push it off the shelf. The grasp losses looked like
+a problem we had found and fixed for the drawer policy: π0.5's state reports the jaws' position, not its last command,
+so right after a close the next chunk sees open jaws and may command open again. We added a gripper latch that holds a
+close for one second (`HELP_PI05_GRIP_HOLD=15` in `helpsim/pi05_shelf.py`; on replayed expert episodes it changes no
+outcome) and re-collected all 420 trees with it (run `full1_latch`). It did not help: first-attempt success on the same
+nine objects fell to 34 of 270 (13%), grasp losses rose to 78 and off-shelf pushes to 5. The weak grasps come from the
+policy itself, so the latch is off by default and every π0.5 number in this report is from the trees without it.
+
+### 7.6 π0.5 executing 16 steps per chunk (main π0.5 result in the paper)
+
+After the trees above we swept how many steps of each 32-step chunk π0.5 executes before querying again, on first
+attempts only (episodes with one attempt, 30 starts for each of the nine objects it picks up; runs `sweep_e*` on Iris):
+executing 2, 4, 8, 16 or 32 steps gives 3% (6/189), 6% (17/270), 13% (36/270), 23% (63/270) and 26% (57/220) success;
+checkpoint 1999 at 8 steps gives 9%. Sixteen is the setting our group's π0.5 recipes use (H32/K16), and with short
+execution each query draws fresh noise and can switch modes mid-grasp. We chose 16 from this sweep, before collecting
+trees with it and without looking at any help result, and re-collected all 420 trees (run `full1_e16`, same checkpoint,
+same starts, data/shelf_pnp/pi05_trees/full1_e16; report `reports/help_eval/pi05_e16/summary.md`).
+
+- First attempts succeed on 48 of 330 normal-size starts (41 at 8 steps); after a failed first attempt, continuing
+  recovers 6 starts (2) and a reset 26 (20); 89 starts have some successful path (65). Test set: 17 easy, 17
+  recoverable, 188 infeasible (15, 8, 199).
+- Ours-VLA − B14 at default costs: +0.10 [−0.19, +0.40] (−0.28 [−0.52, −0.01] at 8 steps). Over the 15 costs: ahead
+  at 14, tied at c_help 8 / c_fail 0.5, significantly ahead at 7 (every c_fail = 2, and c_fail = 1 at c_help 1 and 2),
+  never behind. Ours-VLA fails less before asking (1.36 vs. 1.56 failed attempts per episode).
+- Vision only: A9 − B6′ = −0.06 [−0.37, +0.27] (−0.12 at 8 steps); Ours-VLA − B6′ = −0.15 [−0.41, +0.15]. The image
+  prior without tuning (A5) and with the image score (A8) are ahead of B6′ at several costs, but A9 is the method we fixed
+  in advance, so we report the tie.
+- AUROC of the VLA success predictors: spread 0.70, probe 0.58, both 0.58.
+
+We also started a continuation of training to 12,000 steps (`full2`) but cancelled it: it could not get four GPUs in
+time. Longer training remains untested; our group's notes report that, on their tasks, more steps alone did not fix
+grasp failures and that the best checkpoint was often not the last.
 
 ## 8. Limitations
 
-- The main result uses a scripted expert, not a learned policy; the first pi0.5 shelf policy was too weak to supply a
-  comparable dataset. §7.5 repeats the comparison with a stronger π0.5. TODO: update once it has results.
-- In the vision-only setting the planner looks at the images only before the first attempt; it trails the image-based
-  threshold when failed attempts are expensive (§6.0). Feeding a calibrated per-attempt image or policy signal into the
-  observation model (§5.1) is the natural fix.
+- The main result uses a scripted expert, not a learned policy. Our fully fine-tuned π0.5 succeeds on only 12% of
+  first attempts and rarely recovers, which leaves a help policy little to decide (§7.5); the belief planner's
+  advantage depends on retries that sometimes work.
+- In the vision-only setting the planner looks at the images only before the first attempt; on some splits it trails
+  the image-based threshold when failed attempts are expensive (§6.0), though not on the fresh starts. Feeding a
+  calibrated per-attempt signal into the observation model (A8, Ours-VLA) did not fix this in our data.
 - The too-big objects are scaled copies of kitchen objects; real large objects also differ in shape and texture.
 - Difficulty labels are defined by outcomes within three attempts.
 - Simulation only. The kitchen asset set has no cups; held-out generalisation is tested with the orange and the metal
@@ -664,12 +774,19 @@ policy was undertrained.
 
 ## 9. Conclusion and future work
 
-TODO (team): two short paragraphs of conclusion. Suggested points: learned help policies clearly beat fixed rules; from
-images alone, a belief over hidden difficulty beats thresholding an image success predictor when failed attempts are
-cheap, and loses its edge as they get expensive because it does not re-read the scene after each failure; with object
-features the gain is modest and repeatable, and comes from the start-state prior and from choosing how to retry, not
-from lookahead. Add one sentence on §7.5:
-whether the same picture holds when the observations are a VLA's own uncertainty signals.
+Learned help policies clearly beat fixed rules such as never asking or asking after two failures. From camera images
+alone, a belief over the task's hidden difficulty beats thresholding an image-based success predictor: by 0.41 reward
+per episode on the main test set, on all five data splits, and by 0.47 on 880 starts collected after the analysis,
+where it is ahead at every cost setting. Where we analyzed the gain in detail (with object features, §6.8), it does
+not come from deciding *when* to give up, which a calibrated success predictor already does well, but from deciding
+*how* to keep trying: the planner picks the retry that the evidence favors and so finds the success on more of the
+recoverable starts. From the images it also gives up quickly on objects too big to grasp, which the same planner
+given the object's size and mass does not.
+
+The picture changes with a weak base policy. With our fully fine-tuned π0.5, which succeeds on 12% of first attempts
+and almost never on a retry, there is little to gain from trying again, and a threshold on the policy's own uncertainty
+signals (spread plus an internals probe) does slightly better than the planner using the same signals. Help-seeking and
+the base policy cannot be studied apart: a planner that reasons about retries pays off only when retries sometimes work.
 
 ### What's next
 
@@ -855,6 +972,20 @@ $PY scripts/plain_numbers.py --trees data/shelf_pnp/20261114_tree \
     --fresh data/shelf_pnp/20261129_fresh_tree --out reports/help_eval/plain_numbers.md
 # determinism check (see the script's docstring for the re-collection loop)
 $PY scripts/compare_trees.py --a /tmp/repeat_tree --b data/shelf_pnp/20261129_fresh_tree
+# vision only (§6.0): the fresh trees re-collected with frames, and the objects too big to grasp
+# (data/shelf_pnp/20261205_big_tree/after.sh collects both and runs scripts/embed_trees.py on them)
+$PY scripts/fresh_eval.py --trees data/shelf_pnp/20261114_tree --fresh data/shelf_pnp/20261129_fresh_tree_frames \
+    --no-scaled --out reports/help_eval/expert_fresh_frames
+$PY scripts/fresh_eval.py --trees data/shelf_pnp/20261114_tree --fresh data/shelf_pnp/20261205_big_tree \
+    --out reports/help_eval/expert_big
+# pi0.5 (§7.5): trees from scripts/cluster/help_rollouts.sbatch, then
+$PY scripts/embed_trees.py --trees data/shelf_pnp/pi05_trees/full1 --family pi05
+$PY scripts/help_eval.py --trees data/shelf_pnp/pi05_trees/full1 --family pi05 --out reports/help_eval/pi05_full1
+# 16 steps per chunk (§7.6): first-attempt sweep, then trees on Iris (scripts/cluster/help_rollouts.sbatch)
+#   KIND=episodes EXEC=16 MAXATT=1 SAMPLES=0 SHARDS=3 RUN=sweep_e16 sbatch help_rollouts.sbatch
+#   KIND=trees EXEC=16 SHARDS=15 OBJECTS="..." RUN=full1_e16 sbatch help_rollouts.sbatch   (6 jobs, objects split)
+$PY scripts/embed_trees.py --trees data/shelf_pnp/pi05_trees/full1_e16 --family pi05
+$PY scripts/help_eval.py --trees data/shelf_pnp/pi05_trees/full1_e16 --family pi05 --out reports/help_eval/pi05_e16
 ```
 
 Data and checkpoints: the team Drive folder (see the team handoff doc). The trees are in its `data/` folder:
