@@ -6,7 +6,8 @@
 #   KIND=episodes MODES="nominal weak_grip" N=20 sbatch help_rollouts.sbatch
 # Env overrides: EXP/STEP (checkpoint), RUN (output name), KIND (trees|episodes), MODES, OBJECTS, N (starts per
 # object), SHARDS (workers per object, each on its own block of the N seeds), SAMPLES (chunks per decision for the
-# spread), NW (parallel simulator workers), SEED0.
+# spread), NW (parallel simulator workers), SEED0, EXEC (steps of each chunk executed), MAXATT (attempts per episode
+# or tree depth), DECIDE (episodes: continue|reset after a failure).
 # Output: $HELP/rollouts/$RUN/<mode>/s<shard>/<object>/ (scripts/pi05_rollouts.py; help_eval.py finds every trees.jsonl
 # below the run), copied from node-local disk every 10 min and at the end; a resubmitted run with the same RUN, N and
 # SHARDS skips the starts already written. Several jobs may share RUN if their (MODES, OBJECTS) don't overlap.
@@ -22,13 +23,13 @@
 set -euo pipefail
 source /iris/u/ddjapri/help_robot/repo/scripts/cluster/env.sh
 EXP=${EXP:-full1}; RUN=${RUN:-$EXP}; KIND=${KIND:-trees}; SAMPLES=${SAMPLES:-5}; NW=${NW:-12}; SEED0=${SEED0:-90000}
-MODES=${MODES:-nominal}; N=${N:-30}; SHARDS=${SHARDS:-1}
+MODES=${MODES:-nominal}; N=${N:-30}; SHARDS=${SHARDS:-1}; EXEC=${EXEC:-8}; MAXATT=${MAXATT:-3}; DECIDE=${DECIDE:-reset}
 OBJECTS=${OBJECTS:-"tomato egg drumstick wooden_ball banana waffle sponge duster tape orange metal_spoon orange@3 wooden_ball@3 tomato@2"}
 if [ -n "${SMOKE:-}" ]; then MODES=nominal; OBJECTS=tomato; N=1; SHARDS=1; NW=1; SAMPLES=2; RUN=smoke_$SLURM_JOB_ID; fi
 CFG=help_shelf_pi05_full
 SRC=$HELP/checkpoints/$CFG/$EXP
 STEP=${STEP:-$(ls "$SRC" | grep -E '^[0-9]+$' | sort -n | tail -1)}
-echo "node $(hostname)  job $SLURM_JOB_ID  ckpt $EXP/$STEP  run $RUN  $KIND  modes [$MODES]  N $N  samples $SAMPLES  $(date)"
+echo "node $(hostname)  job $SLURM_JOB_ID  ckpt $EXP/$STEP  run $RUN  $KIND  modes [$MODES]  N $N  samples $SAMPLES  exec $EXEC  attempts $MAXATT  $(date)"
 
 # the weights (params) and norm stats (assets) only, on local disk
 CK=$LOCAL/ckpt/$CFG/$EXP/$STEP
@@ -88,11 +89,11 @@ grep "^serving" "$LOCAL/server.log"
 kill -0 $SERVER 2>/dev/null || { echo "server died after start"; tail -40 "$LOCAL/server.log"; exit 1; }
 
 # NW workers at a time; each logs to $OUT/<mode>/<object>.log
-export OUT KIND SAMPLES SIMPY SIMPATH PORT
+export OUT KIND SAMPLES SIMPY SIMPATH PORT EXEC MAXATT DECIDE
 # $0 mode, $1 object, $2 shard, $3 its first seed, $4 its number of starts (pi05_rollouts.seeds_for)
 xargs -P "$NW" -L 1 bash -c 'd=$OUT/$0/s$2; PYTHONPATH=$SIMPATH $SIMPY scripts/pi05_rollouts.py "$KIND" \
     --policy "ws://localhost:$PORT" --out "$d" --mode "$0" --objects "$1" --episodes "$4" --samples "$SAMPLES" \
-    --seed0 "$3" > "$d/$1.log" 2>&1; echo "$0 $1 s$2 exit $? $(date +%T): $(tail -1 "$d/$1.log")"' \
+    --exec "$EXEC" --max-attempts "$MAXATT" --decide "$DECIDE" --seed0 "$3" > "$d/$1.log" 2>&1; echo "$0 $1 s$2 exit $? $(date +%T): $(tail -1 "$d/$1.log")"' \
     < "$LOCAL/jobs.txt" &
 WORK=$!
 while kill -0 $WORK 2>/dev/null; do wait $WORK || true; done
