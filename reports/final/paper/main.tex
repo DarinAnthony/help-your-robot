@@ -36,41 +36,38 @@ CS 238 / AA 228: Decision Making Under Uncertainty}}
 \maketitle
 
 \begin{abstract}
-A robot that fails a manipulation task can try again, change its approach, or ask a person for help. We frame this
-choice as a partially observable Markov decision process whose hidden state is how hard the task really is (easy,
-recoverable or infeasible), observed only through camera images and the way each attempt fails. We compare a
-belief-state planner, whose difficulty prior is learned from the start images, against thresholding a learned
-image-based success predictor, the standard approach, and against fixed rules. To score every policy exactly, we
-record counterfactual trees: each simulated start is played out under every action sequence. On 488 held-out shelf
-pick-and-place starts, the planner earns 1.17 reward per episode against 0.76 for the threshold (+0.41, 95\% CI
-[0.11, 0.73]); the gain holds on 880 starts collected afterwards (+0.47 [0.22, 0.72]), and the planner gives up faster
-on objects too big to grasp. With a learned policy (\pizf), a planner over the policy's own uncertainty signals is
-level with a threshold on the same signals at the default costs and ahead when failures are costly; run so that its
-retries rarely work, the threshold wins: planning over retries pays off only when retries sometimes succeed.
+A robot that fails a manipulation task can retry, change its approach, or ask a person for help. We model this choice
+as a partially observable Markov decision process whose hidden state is the task's difficulty (easy, recoverable or
+infeasible), observed through camera images and the way each attempt fails. We compare a belief-state planner, whose
+difficulty prior is learned from the start images, with the standard alternative: thresholding a learned image-based
+success predictor. Counterfactual trees, in which each simulated start is played out under every action sequence, let
+us score every policy exactly. On 488 held-out shelf pick-and-place starts, the planner earns $+0.41$ reward per episode
+more than the threshold (95\% CI [0.11, 0.73]) and $+0.47$ [0.22, 0.72] more on 880 starts collected afterwards, and it
+gives up sooner on objects too big to grasp. With a learned policy (\pizf), planning over the policy's own uncertainty
+ties a threshold at the default costs and leads when failures are costly, but only when the policy's retries
+sometimes succeed.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
-A robot that works in a home will fail often: an object sits a little out of reach, a grasp closes on air, a heavy
-item slips. A person nearby can fix most of these failures in seconds. But a robot that asks at every difficulty is
-useless, and one that never asks wastes time, repeats the same failure and can knock things over. The useful behavior
-is in between: keep trying while another try is likely to work, change approach when the evidence says the first one
+A home robot will fail often: an object sits out of reach, a grasp closes on air, a heavy item slips. A person nearby
+can fix most failures in seconds, but a robot that always asks is useless, and one that never asks repeats its failures
+and knocks things over. It should keep trying while another try is likely to work, change approach when the first one
 will not, and ask once the task looks out of reach.
 
-That decision depends on something the robot cannot see directly: how hard this particular task is. A failed grasp
-on a reachable object and a failed grasp on an object too big for the gripper look alike in the outcome, yet call
-for opposite responses. Our question is whether reasoning explicitly about this hidden difficulty, as a POMDP with a
-belief updated after every attempt, makes better help decisions than the common alternative of thresholding a learned
-predictor of success. A POMDP fits because the uncertainty is a static hidden variable that each attempt reveals a
-little more of, and because the robot's actions differ in what they cost and what they reveal.
+That decision hinges on something the robot cannot see: how hard this task is. A failed grasp on a reachable object
+and one on an object too big for the gripper look alike, yet call for opposite responses. We ask whether reasoning
+about this hidden difficulty, as a POMDP whose belief is updated after every attempt, makes better help decisions than
+thresholding a learned success predictor. A POMDP fits because the difficulty is a static hidden variable that each
+attempt partly reveals, and because the actions differ in cost and in what they reveal.
 
 \noindent\textbf{Contributions.} (1) A small help-seeking POMDP: three hidden difficulty levels, the actions
 \emph{attempt}, \emph{adjust} and \emph{ask}, explicit costs, and a horizon of three attempts. (2) Counterfactual
 trees, in which every start is played out under every action sequence, so that any help policy can be scored exactly
-offline. (3) A comparison of fixed rules, threshold rules on learned success predictors, offline reinforcement
-learning and belief-state planning from camera images only, with paired confidence intervals over a grid of costs,
-confirmed on other data splits and on fresh starts, and repeated with a learned vision-language-action policy (\pizf)
-whose own uncertainty signals feed the planner.
+offline. (3) A comparison of fixed rules, thresholds on learned success predictors, offline reinforcement learning and
+belief-state planning from camera images, with paired confidence intervals over a grid of costs, confirmed on four more
+splits and on fresh starts, and repeated with a learned vision-language-action policy (\pizf) whose uncertainty
+signals feed the planner.
 
 \section{Related Work and Background}
 \label{sec:related}
@@ -163,10 +160,10 @@ rule of the failure-prediction literature.
 A threshold uses one number and has no memory: it does not know that two grasp misses in a row are more telling than
 one, and it has no notion of \emph{which} retry to choose. The belief planner models both, and because the hidden
 state has only three values and the horizon is three attempts, it can be solved exactly, so no approximation error
-enters. The trade-offs are that it needs difficulty labels (we get them from counterfactual trees, which are cheap in
-simulation but impossible on a real robot), that its outcome model ignores correlations between attempts, and that it
-reads the images only at the start, while \Bsix{} re-reads them before every attempt. We therefore expect the planner to
-win when failed attempts are cheap and lose its edge as they become expensive.
+enters. In exchange it needs difficulty labels (from counterfactual trees: cheap in simulation, impossible on a real
+robot), its outcome model ignores correlations between attempts, and it reads the images only at the start, while
+\Bsix{} re-reads them before every attempt. We therefore expect it to win when failed attempts are cheap and to lose
+its edge as they become expensive.
 
 \section{Experimental Setup}
 \label{sec:experiments}
@@ -191,14 +188,13 @@ analysis and scored with models fit and tuned on the original trees only. (iii) 
 grasp, wider than the gripper's 8~cm opening: the orange scaled $3\times$ (14.9~cm), the wooden ball $3\times$ and the
 tomato $2\times$, 115 starts each at the poses of familiar objects. All of them are infeasible.
 
-\textbf{Learned policy.} We fully fine-tuned \pizf~\cite{pi05} on 1{,}033 expert demonstrations (8{,}000 steps at batch
-128 on four H100 GPUs, weight EMA 0.99) and collected 420 nominal trees from it: 30 starts for each of the 14 objects.
-It executes 16 of each 32-step action chunk before querying again, the setting our group's \pizf{} recipes use; a
-sweep of first attempts chose it before these trees were collected (executing 2, 4, 8, 16 or 32 steps: 3\%, 6\%, 13\%,
-23\% and 26\% success on the nine objects the policy picks up). We also report 420 trees collected earlier with 8.
-Its actions are \emph{continue} (\pizf{} goes on from where it is) and \emph{reset} (back out and restart). At every
-decision point we also log two uncertainty signals: the spread of 5 sampled action chunks~\cite{romer2025} and the
-pooled activations of its vision-language backbone (2{,}048 numbers), on which a probe is trained~\cite{gu2025safe}.
+\textbf{Learned policy.} We fully fine-tuned \pizf~\cite{pi05} on 1{,}033 expert demonstrations (8{,}000 steps,
+batch 128, four H100 GPUs, weight EMA 0.99) and collected 420 nominal trees: 30 starts for each of the 14 objects. The
+policy executes 16 steps of each 32-step action chunk before replanning; a sweep of first attempts picked this before
+the trees were collected (executing 2, 4, 8, 16 or 32 steps: 3, 6, 13, 23 and 26\% success on the nine objects it picks
+up). We also report 420 earlier trees executed with 8 steps. Its actions are \emph{continue} and \emph{reset} (back out
+and restart). At every decision point we log the spread of 5 sampled action chunks~\cite{romer2025} and the pooled
+activations of its vision-language backbone (2{,}048 numbers), on which a probe is trained~\cite{gu2025safe}.
 
 \begin{figure*}[t]
 \centering
@@ -226,8 +222,7 @@ All learned components are fit on the training split; thresholds ($\tau \in \{0,
 prior's PCA size ($\{8, 16, 32, 64, 128\}$) and weight penalty ($\{1, 3, 10, 30, 100, 300\}$), and Platt scaling are
 tuned on the calibration split, separately for each cost setting; the test split is used only for scoring. V1 uses PCA
 sizes $\{16, \dots, 128\}$, hidden width 32 and five bootstrap members. Confidence intervals use 10{,}000 paired
-bootstrap resamples. The expert evaluation runs on a laptop CPU in minutes and needs only NumPy and SciPy plus the
-trees; data collection used 4--8 CPU workers per run. Code and every result file:
+bootstrap resamples. The evaluation runs on a laptop CPU in minutes. Code and every result file:
 \url{https://github.com/DarinAnthony/help-your-robot} (the commands that regenerate each number are listed in its
 \texttt{reports/final/report.md}).
 
@@ -236,9 +231,8 @@ trees; data collection used 4--8 CPU workers per run. Code and every result file
 \subsection{Main result: from camera images only}
 At the default costs, the belief planner earns 1.17 reward per episode against 0.76 for \Bsix{}, a paired difference
 of $+0.41$ [0.11, 0.73] (Table~\ref{tab:main}). It also beats never asking ($+0.57$ [0.20, 0.94]) and asking after two
-failures ($+0.58$ [0.26, 0.90]). Giving up the object features costs the planner only 0.20 [$-0.45$, 0.06]. It
-reaches about the success rate of never asking (0.37 vs.\ 0.36) while asking on 63\% of starts, where half of the
-starts are infeasible.
+failures ($+0.58$ [0.26, 0.90]), and losing the object features costs it only 0.20 [$-0.45$, 0.06]. It matches the
+success rate of never asking (0.37 vs.\ 0.36) while asking on 63\% of starts, half of which are infeasible.
 
 \begin{table}[t]
 \centering
@@ -272,14 +266,12 @@ best predictor we have (AUROC 0.85 before the first attempt), and \Bsix{} consul
 planner uses the images only for its prior.
 
 \subsection{Confirmation on other splits and fresh starts}
-The planner's prior settings were tuned on the calibration split after we saw an untuned version lose to \Bsix{} at high
-failure costs on the test set, so we confirmed the result on data that played no part in it
-(Table~\ref{tab:confirm}, Fig.~\ref{fig:forest}). The planner is ahead of \Bsix{} at the default costs on all five
-splits, significantly on three. Over the 75 split $\times$ cost settings it is significantly ahead in 22 and
-significantly behind in 6, all six at $c_\text{fail} = 2$. On the 880 fresh starts it wins by $+0.47$ [0.22, 0.72] and
-is ahead at all 15 cost settings ($+0.03$ to $+0.78$; significantly in 9, never significantly behind), so the
-high-failure-cost trade-off is real on some splits but not on unseen starts. Its one bad group is the held-out metal
-spoon ($-0.82$ [$-0.89$, $-0.74$] against \Bsix{} on the fresh starts).
+The prior's settings were tuned on the calibration split after an untuned version lost to \Bsix{} at high failure
+costs on the test set, so we confirmed the result on data that played no part in that choice (Table~\ref{tab:confirm},
+Fig.~\ref{fig:forest}). The planner leads \Bsix{} at the default costs on all five splits, significantly on three; over
+the 75 split $\times$ cost settings it is significantly ahead in 22 and behind in 6, all at $c_\text{fail} = 2$. On the
+880 fresh starts it leads by $+0.47$ [0.22, 0.72] and at all 15 costs (significantly at 9, never behind). Its one bad
+group is the held-out metal spoon ($-0.82$ [$-0.89$, $-0.74$] on the fresh starts).
 
 \begin{table}[t]
 \centering
@@ -327,12 +319,11 @@ with the learned \pizf{} policy (open) the two tie.}
 \end{figure}
 
 \subsection{Objects too big to grasp}
-No method asks before its first attempt on these objects: a first attempt costs only 0.5, so every method tries once.
-What separates them is how quickly they give up (Table~\ref{tab:big}). The planner asks after exactly one failure on all
-115 starts of the tripled orange and averages 1.56 failed attempts over the three objects, against 1.85 for \Bsix{}
-($+0.14$ [0.10, 0.19] reward). The methods given the object's size and mass do not recognize these objects as hopeless,
-even though their size is far outside the training range: the privileged planner fails three times on every start
-($-0.73$ [$-0.78$, $-0.69$] against the vision planner).
+No method asks before its first attempt on these objects: a first attempt costs only 0.5. What separates them is how
+quickly they give up (Table~\ref{tab:big}). The planner asks after exactly one failure on all 115 starts of the tripled
+orange and averages 1.56 failed attempts over the three objects, against 1.85 for \Bsix{} ($+0.14$ [0.10, 0.19] reward).
+The methods given the object's size and mass do not recognize these objects as hopeless, although their size is far
+outside the training range: the privileged planner fails three times on every start.
 
 \begin{table}[t]
 \centering
@@ -365,20 +356,17 @@ the whole gap is on recoverable starts, where the planner finds the success on 3
 calibrated success predictor already knows \emph{when} to give up; the belief adds \emph{how} to keep trying.
 
 \subsection{A learned policy and its own uncertainty}
-With \pizf{} the result depends on how often retries work (Table~\ref{tab:pi05}). Executing 16 steps per chunk, the
-first attempt succeeds on 48 of 330 normal-size starts (15\%); after a failed first attempt, continuing recovers 6 more
-starts and a reset 26, and 89 starts have some successful path. The test set has 17 easy, 17 recoverable and 188
-infeasible starts. The spread predicts success (AUROC 0.70), the probe less so (0.58). Ours-VLA is level with B14 at the
-default costs ($+0.10$ [$-0.19$, $+0.40$]) and ahead at 14 of the 15 costs (tied at the other), significantly at 7: every
-cost with $c_\text{fail} = 2$ and $c_\text{fail} = 1$ with $c_\text{help} \le 2$. It fails less before asking (1.36
-against 1.56 failed attempts per episode). From images alone, \Bsix{} and Ours-vision tie ($-0.06$ [$-0.37$, $+0.27$]),
-and Ours-VLA is level with \Bsix{} ($-0.15$ [$-0.41$, $+0.15$]).
+With \pizf{} the outcome depends on how often retries work (Table~\ref{tab:pi05}). Executing 16 steps per chunk, 48
+of 330 first attempts on normal-size objects succeed and 89 starts have some successful path; the test set has 17
+easy, 17 recoverable and 188 infeasible starts. The spread predicts success better than the probe (AUROC 0.70 vs.\
+0.58). Ours-VLA ties B14 at the default costs ($+0.10$ [$-0.19$, $+0.40$]) and leads at 14 of the 15 costs,
+significantly at 7 (every cost with $c_\text{fail} = 2$, and $c_\text{fail} = 1$ with $c_\text{help} \le 2$); it fails
+less before asking (1.36 vs.\ 1.56 failed attempts per episode). From images alone, Ours-vision and \Bsix{} tie
+($-0.06$ [$-0.37$, $+0.27$]).
 
-Executing 8 steps per chunk, the same checkpoint succeeds on 41 of 330 first attempts; continuing recovers 2 starts and
-a reset 20 (65 with a successful path), and the test set has only 8 recoverable starts. Then a threshold that tries once
-and asks is near-optimal: Ours-VLA is behind B14 by $-0.28$ [$-0.52$, $-0.01$] and behind at every cost. In both
-collections the conformal rule B12 cannot reach a 10\% or 20\% failure rate among the attempts it allows and always
-asks.
+Executing 8 steps per chunk, only 65 starts have a successful path and 8 test starts are recoverable. Trying once and
+then asking is near-optimal, and Ours-VLA trails B14 at every cost ($-0.28$ [$-0.52$, $-0.01$] at the default). In both
+collections the conformal rule B12 always asks: it cannot reach a 10\% or 20\% failure rate among the attempts it allows.
 
 \begin{table}[t]
 \centering
@@ -405,21 +393,17 @@ B2 always ask / B12 & -- / spread & $-$3.00 & $-$3.00 \\
 
 \section{Discussion and Limitations}
 \label{sec:discussion}
-The results answer our question with a qualification. From images alone, a belief over hidden difficulty makes better
-help decisions than thresholding an image success predictor, and the reason is specific: it chooses better retries on
-recoverable tasks and gives up faster on objects it cannot grasp. The same holds with \pizf{} as far as its retries
-work: run so that they almost never do, there is nothing for the planner to exploit and a threshold that asks early is
-near-optimal; run so that they sometimes do, the planner over \pizf's own uncertainty fails less before asking and moves
-ahead when failures are costly. Help-seeking and the quality of the base policy cannot be evaluated apart.
+From images alone, a belief over hidden difficulty makes better help decisions than thresholding an image success
+predictor, for a specific reason: it picks better retries on recoverable tasks and gives up sooner on objects it cannot
+grasp. With \pizf{} this holds only as far as its retries work; when they almost never do, a threshold that asks early
+is near-optimal. Help-seeking cannot be evaluated apart from the base policy.
 
-\textbf{Limitations.} The main result uses a scripted expert in simulation, not a learned policy on a real robot. Our
-\pizf{} policy is weak (15\% first-attempt success), and not because of its gripper command: with 8 steps per chunk, a
-latch that holds each close for one second (a fix that worked for our drawer policy) left first-attempt success on the
-nine objects it picks up at 13\% (34 of 270, vs.\ 41 without it) in 420 re-collected trees. Longer training is untested.
-Difficulty labels need counterfactual trees, which cannot be recorded on a real robot, where a start cannot be replayed.
-The outcome model treats attempts as independent given the difficulty and ignores which failure came before; a variant
-that conditions on the previous outcome helps on the fresh starts but was designed after inspecting a test episode.
-Held-out generalization is tested with two real objects and three scaled ones, and the help cost is a constant.
+\textbf{Limitations.} The main result uses a scripted expert in simulation. Our \pizf{} policy is weak (15\%
+first-attempt success): a gripper latch that worked for our drawer policy did not help (34 vs.\ 41 of 270 first
+attempts succeed), and longer training is untested. Difficulty labels require counterfactual trees, which a real robot
+cannot record. The outcome model treats attempts as independent given the difficulty; a variant that conditions on the
+previous outcome helps on the fresh starts but was designed after inspecting a test episode. Held-out generalization
+rests on two real and three scaled objects, and the help cost is a constant.
 
 \textbf{Follow-up experiment.} Learn the prior and outcome model from ordinary logged episodes, one path each, by
 treating difficulty as a latent variable and fitting it with expectation--maximization; our trees make this testable,
@@ -427,14 +411,12 @@ by hiding all but one path and comparing the decisions with those learned from f
 
 \section{Conclusion}
 \label{sec:conclusion}
-We asked when a robot should ask for help, and compared a belief-state planner over hidden task difficulty with
-thresholding a learned success predictor. From camera images alone, the planner earns $+0.41$ reward per episode more
-on the main test set and $+0.47$ more on 880 fresh starts, and gives up faster on objects too big to grasp; where we
-analyzed it, the gain comes from choosing how to retry rather than when to stop. The advantage depends on retries that
-sometimes work: with a learned policy, the planner over the policy's own uncertainty is level with a threshold at the
-default costs and ahead when failures are costly, but behind it when the policy is run so that retries rarely work.
-Learning the planner's
-model without counterfactual trees is the step needed to take it to a real robot.
+Using camera images only, a belief-state planner over hidden task difficulty beats thresholding a learned success
+predictor by $+0.41$ reward per episode on the main test set and $+0.47$ on 880 fresh starts, and it gives up sooner
+on objects too big to grasp; where we analyzed it, the gain comes from choosing how to retry, not when to stop. The
+advantage needs retries that sometimes work: with \pizf{} it appears when failures are costly and disappears when the
+policy is run so that retries rarely succeed. Learning the planner's model without counterfactual trees is the step
+needed to take it to a real robot.
 
 \section*{Group Member Contributions}
 \textbf{Darin Djapri:} problem formulation; simulation, faults and counterfactual tree collection; \pizf{} training
