@@ -21,6 +21,8 @@ All the numbers exist. The paper is `reports/final/paper/main.tex` (mirrored in 
 `data/shelf_pnp/pi05_trees/full1` and `full1_e16`; only `full1` is on Drive so far. Executing 16 steps per chunk instead
 of 8 nearly doubled first-attempt success in a sweep (23% vs. 13%); see report §7.6.
 
+**Tasks for Junik and Hangoo, written for their coding agents: [`HANDOFF_DEC7_TEAM.md`](HANDOFF_DEC7_TEAM.md).**
+
 **What still needs a person** (most important first). The paper's π0.5 result rests on code only Darin has read:
 
 1. **Review the VLA baseline code** (T1–T6 below): `helpsim/help/vla.py` and `vla_setup` / `vla_methods` in

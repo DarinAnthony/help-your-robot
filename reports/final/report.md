@@ -643,11 +643,19 @@ Every method except always ask and ask-after-k is within 0.4 reward of the clair
 5.78, clairvoyant 6.18), so this task cannot separate the methods. Ours beats never asking by a small but
 significant +0.09 [+0.04, +0.14].
 
+That gain relies on the drawer's travel, which the simulator reports: the planner bins each failed pull by how far the
+drawer moved (a locked drawer stops at about 8 mm, a stuck one at 19–20 mm), and V0 also takes it as a feature. With
+outcomes reduced to success or failure (A3), the planner never asks voluntarily at the default costs and ties never
+asking (5.78); with costlier failures it falls below it (c_help = 3: 4.90 vs. 5.25 at c_fail = 1, 4.06 vs. 4.19 at
+c_fail = 2). A real robot could estimate the pull distance from its gripper's position while holding the handle; we
+did not test that.
+
 ### 7.2 pi0.5 on the drawer
 
 29 test episodes. At the default costs every learned method, Ours included, behaves like never asking (6.22), because
 the drawer policy usually succeeds on a re-pull. Asking after two failures is much worse (4.55; Ours − B3 =
-+1.67 [+0.28, +3.48]). With c_fail = 2, Ours and QMDP beat never asking by +0.21 [0.00, 0.41].
++1.67 [+0.28, +3.48]). With c_fail = 2, Ours and QMDP beat never asking by +0.21 [0.00, 0.41]; without the drawer's travel (A3) that
+gain disappears (4.31, the same as never asking).
 
 ### 7.3 pi0.5 on the shelf
 
